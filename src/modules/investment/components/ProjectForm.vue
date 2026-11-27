@@ -1,0 +1,617 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import TerritoryPagination from '@/modules/territory/components/TerritoryPagination.vue'
+import { firstFieldError, getApiError, type ApiError } from '@/shared/api/errors'
+import { useAuthStore } from '@/stores/auth'
+import { catalogsApi } from '../api/catalogs.api'
+import { projectsApi } from '../api/projects.api'
+import { sourcesApi } from '../api/sources.api'
+import ProjectTerritoryFields from './ProjectTerritoryFields.vue'
+import { useInvestmentQuery } from '../composables/useInvestmentQuery'
+import type { Project, ProjectPayload } from '../types/project.types'
+import { normalizeMoney } from '../utils/money'
+
+const props = defineProps<{ project: Project | null }>()
+const emit = defineEmits<{ saved: [project: Project]; cancel: [] }>()
+const auth = useAuthStore()
+const canSave = computed(() =>
+  auth.hasPermission(props.project ? 'investment.projects.update' : 'investment.projects.create'),
+)
+const canReadCatalogs = computed(() => auth.hasPermission('investment.catalogs.view'))
+const canReadSources = computed(() => auth.hasPermission('investment.sources.view'))
+
+const edit = props.project
+const draft = ref({
+  institution_id: edit?.institution_id ?? null,
+  name: edit?.name ?? '',
+  source_code: edit?.source_code ?? '',
+  short_name: edit?.short_name ?? '',
+  executing_unit: edit?.executing_unit ?? '',
+  sector_id: edit?.sector_id ?? null,
+  strategic_axis_id: edit?.strategic_axis_id ?? null,
+  intervention_type_id: edit?.intervention_type_id ?? null,
+  cycle_phase: edit?.cycle_phase ?? '',
+  project_condition: edit?.project_condition ?? null,
+  condition_origin: edit?.condition_origin ?? null,
+  original_status: edit?.original_status ?? '',
+  project_status_id: edit?.project_status_id ?? null,
+  territorial_scope: edit?.territorial_scope ?? '',
+  total_cost_bob: edit?.total_cost_bob ?? '',
+  funding_source: edit?.funding_source ?? '',
+  primary_investment_source_id: edit?.primary_investment_source_id ?? null,
+  source_reference: edit?.source_reference ?? '',
+  source_year: edit?.source_year ?? null,
+})
+const territory = ref({
+  mainProvinceId: edit?.main_province_id ?? null,
+  provinceIds: edit?.provinces?.map((item) => item.id) ?? [],
+  municipalityIds: edit?.municipalities?.map((item) => item.id) ?? [],
+})
+const generalFields = [
+  { key: 'name', label: 'Nombre del proyecto', required: true },
+  { key: 'short_name', label: 'Nombre corto', max: 500 },
+  { key: 'source_code', label: 'Código de origen', max: 50 },
+  { key: 'executing_unit', label: 'Unidad ejecutora', max: 200 },
+] as const
+const classification = [
+  { key: 'sector_id', relation: 'sector', catalog: 'sectors', label: 'Sector' },
+  {
+    key: 'strategic_axis_id',
+    relation: 'strategic_axis',
+    catalog: 'strategic_axes',
+    label: 'Eje estratégico',
+  },
+  {
+    key: 'intervention_type_id',
+    relation: 'intervention_type',
+    catalog: 'intervention_types',
+    label: 'Tipo de intervención',
+  },
+  {
+    key: 'project_status_id',
+    relation: 'project_status',
+    catalog: 'project_statuses',
+    label: 'Estado normalizado',
+  },
+] as const
+const catalogs = useInvestmentQuery(
+  (signal) => catalogsApi.selectors(signal),
+  () => auth.currentUser?.id,
+  () => canReadCatalogs.value,
+)
+const sourceText = ref('')
+const appliedSourceSearch = ref('')
+const sourcePage = ref(1)
+const sources = useInvestmentQuery(
+  (signal) =>
+    sourcesApi.list(
+      {
+        institution_id: draft.value.institution_id ?? undefined,
+        search: appliedSourceSearch.value || undefined,
+        page: sourcePage.value,
+        per_page: 15,
+      },
+      signal,
+    ),
+  () => [draft.value.institution_id, sourcePage.value, appliedSourceSearch.value],
+  () => canReadSources.value && draft.value.institution_id !== null,
+)
+const sourceLabels = ref(
+  new Map(
+    edit?.primary_investment_source
+      ? [[edit.primary_investment_source.id, edit.primary_investment_source.title]]
+      : [],
+  ),
+)
+const initialProjectSource = edit?.primary_investment_source_id
+const busy = ref(false)
+const committed = ref(false)
+const error = ref<ApiError | null>(null)
+const formElement = ref<HTMLFormElement>()
+const fieldError = (name: string) => firstFieldError(error.value?.errors ?? {}, name)
+const selectorsDisabled = computed(
+  () => !canReadCatalogs.value || catalogs.loading.value || Boolean(catalogs.error.value),
+)
+
+function sourceChanged(id: number | null) {
+  const record = sources.data.value?.data.find((item) => item.id === id)
+  if (record) sourceLabels.value.set(record.id, record.title)
+}
+function searchSources() {
+  sourcePage.value = 1
+  appliedSourceSearch.value = sourceText.value.trim()
+}
+function institutionChanged() {
+  sourceText.value = ''
+  sourcePage.value = 1
+  appliedSourceSearch.value = ''
+}
+const sourceFromAnotherInstitution = computed(
+  () =>
+    !!edit &&
+    draft.value.institution_id !== edit.institution_id &&
+    initialProjectSource != null &&
+    draft.value.primary_investment_source_id === initialProjectSource,
+)
+
+function snapshot() {
+  return JSON.stringify([draft.value, territory.value])
+}
+const initial = snapshot()
+const dirty = computed(() => !committed.value && snapshot() !== initial)
+function allowLeave() {
+  return (
+    committed.value ||
+    (!busy.value && (!dirty.value || window.confirm('¿Descartar los cambios del proyecto?')))
+  )
+}
+onBeforeRouteLeave(allowLeave)
+onBeforeRouteUpdate(
+  (to, from) =>
+    (to.name === from.name && to.params.projectId === from.params.projectId) || allowLeave(),
+)
+function beforeUnload(event: BeforeUnloadEvent) {
+  if (dirty.value || busy.value) event.preventDefault()
+}
+window.addEventListener('beforeunload', beforeUnload)
+onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
+
+const nullable = (value: string) => value.trim() || null
+const uniqueSorted = (ids: number[]) => [...new Set(ids)].sort((a, b) => a - b)
+
+function payload(institutionId: number, totalCost: string | null): ProjectPayload {
+  const values = draft.value
+  return {
+    institution_id: institutionId,
+    name: values.name.trim(),
+    source_code: nullable(values.source_code),
+    short_name: nullable(values.short_name),
+    executing_unit: nullable(values.executing_unit),
+    sector_id: values.sector_id,
+    strategic_axis_id: values.strategic_axis_id,
+    intervention_type_id: values.intervention_type_id,
+    cycle_phase: nullable(values.cycle_phase),
+    project_condition: values.project_condition,
+    condition_origin: values.condition_origin,
+    original_status: nullable(values.original_status),
+    project_status_id: values.project_status_id,
+    main_province_id: territory.value.mainProvinceId,
+    province_ids: uniqueSorted(territory.value.provinceIds),
+    municipality_ids: uniqueSorted(territory.value.municipalityIds),
+    territorial_scope: nullable(values.territorial_scope),
+    total_cost_bob: totalCost,
+    funding_source: nullable(values.funding_source),
+    primary_investment_source_id: values.primary_investment_source_id,
+    source_reference: nullable(values.source_reference),
+    source_year: values.source_year || null,
+  }
+}
+const originalPayload = edit ? payload(edit.institution_id, edit.total_cost_bob) : null
+
+async function focusError() {
+  await nextTick()
+  formElement.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+}
+function invalid(field: string, message: string) {
+  error.value = { status: null, message, errors: { [field]: [message] } }
+  void focusError()
+}
+async function save() {
+  if (!canSave.value || busy.value) return
+  const institutionId = draft.value.institution_id
+  if (!institutionId) return invalid('institution_id', 'Selecciona la institución responsable.')
+  if (!draft.value.name.trim()) return invalid('name', 'Ingresa el nombre del proyecto.')
+  if (sourceFromAnotherInstitution.value) {
+    return invalid(
+      'primary_investment_source_id',
+      'Selecciona una fuente de la nueva institución o retira la anterior.',
+    )
+  }
+  let totalCost: string | null
+  try {
+    totalCost = normalizeMoney(draft.value.total_cost_bob)
+  } catch (failure) {
+    return invalid('total_cost_bob', getApiError(failure).message)
+  }
+  const input = payload(institutionId, totalCost)
+  error.value = null
+  busy.value = true
+  try {
+    let result: Project
+    if (edit && originalPayload) {
+      const changes = Object.fromEntries(
+        Object.entries(input).filter(
+          ([field, value]) =>
+            JSON.stringify(originalPayload[field as keyof ProjectPayload]) !==
+            JSON.stringify(value),
+        ),
+      ) as Partial<ProjectPayload>
+      result = Object.keys(changes).length ? await projectsApi.update(edit.id, changes) : edit
+    } else {
+      result = await projectsApi.create(input)
+    }
+    committed.value = true
+    emit('saved', result)
+  } catch (failure) {
+    error.value = getApiError(failure)
+    await focusError()
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <form ref="formElement" class="space-y-4" autocomplete="off" @submit.prevent="save">
+    <p v-if="error" class="rounded-lg bg-destructive/10 p-3 text-sm text-destructive" role="alert">
+      {{ error.message }}
+    </p>
+    <div
+      v-if="catalogs.error.value"
+      role="alert"
+      class="rounded-lg bg-destructive/10 p-3 text-sm text-destructive"
+    >
+      {{ catalogs.error.value.message }}
+      <button type="button" class="kt-btn kt-btn-sm kt-btn-outline ms-2" @click="catalogs.reload">
+        Reintentar catálogos
+      </button>
+    </div>
+
+    <section class="kt-card min-w-0">
+      <header class="kt-card-header"><h2 class="kt-card-title">Información general</h2></header>
+      <div class="kt-card-content grid gap-4 md:grid-cols-2">
+        <label class="block space-y-1.5 text-sm font-medium text-mono md:col-span-2">
+          <span>Institución responsable</span>
+          <select
+            v-model="draft.institution_id"
+            name="institution_id"
+            class="kt-select w-full text-foreground md:max-w-lg"
+            required
+            :disabled="selectorsDisabled"
+            :aria-invalid="Boolean(fieldError('institution_id'))"
+            @change="institutionChanged"
+          >
+            <option :value="null" disabled>
+              {{
+                catalogs.loading.value ? 'Cargando instituciones…' : 'Selecciona una institución'
+              }}
+            </option>
+            <option
+              v-if="
+                project &&
+                !catalogs.data.value?.institutions.some(
+                  (item) => item.id === project?.institution_id,
+                )
+              "
+              :value="project.institution_id"
+            >
+              {{ project.institution?.name ?? 'Registro #' + project.institution_id }} (institución
+              actual)
+            </option>
+            <option
+              v-for="item in catalogs.data.value?.institutions ?? []"
+              :key="item.id"
+              :value="item.id"
+            >
+              {{ item.name }}
+            </option>
+          </select>
+          <span v-if="fieldError('institution_id')" class="block text-destructive">{{
+            fieldError('institution_id')
+          }}</span>
+        </label>
+        <label
+          v-for="field in generalFields"
+          :key="field.key"
+          class="block space-y-1.5 text-sm font-medium text-mono"
+          :class="field.key === 'name' ? 'md:col-span-2' : ''"
+        >
+          <span>{{ field.label }}</span>
+          <textarea
+            v-if="field.key === 'name'"
+            v-model="draft.name"
+            name="name"
+            rows="2"
+            required
+            :aria-invalid="Boolean(fieldError('name'))"
+            class="kt-textarea w-full text-foreground"
+          />
+          <input
+            v-else
+            v-model="draft[field.key]"
+            :name="field.key"
+            :maxlength="field.max"
+            :aria-invalid="Boolean(fieldError(field.key))"
+            class="kt-input w-full text-foreground"
+          />
+          <span v-if="fieldError(field.key)" class="block text-destructive">{{
+            fieldError(field.key)
+          }}</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="kt-card min-w-0">
+      <header class="kt-card-header"><h2 class="kt-card-title">Clasificación</h2></header>
+      <div class="kt-card-content grid gap-4 md:grid-cols-2">
+        <label
+          v-for="field in classification"
+          :key="field.key"
+          class="block space-y-1.5 text-sm font-medium text-mono"
+        >
+          <span>{{ field.label }}</span>
+          <select
+            v-model="draft[field.key]"
+            :name="field.key"
+            class="kt-select w-full text-foreground"
+            :disabled="selectorsDisabled"
+            :aria-invalid="Boolean(fieldError(field.key))"
+          >
+            <option :value="null">Sin especificar</option>
+            <option
+              v-if="
+                project?.[field.key] != null &&
+                !catalogs.data.value?.[field.catalog].some(
+                  (item) => item.id === project?.[field.key],
+                )
+              "
+              :value="project[field.key]"
+            >
+              {{ project[field.relation]?.name ?? 'Registro #' + project[field.key] }} (opción
+              actual)
+            </option>
+            <option
+              v-for="item in catalogs.data.value?.[field.catalog] ?? []"
+              :key="item.id"
+              :value="item.id"
+            >
+              {{ item.name }}
+            </option>
+          </select>
+          <span v-if="fieldError(field.key)" class="block text-destructive">{{
+            fieldError(field.key)
+          }}</span>
+        </label>
+        <label class="block space-y-1.5 text-sm font-medium text-mono">
+          <span>Fase del ciclo</span>
+          <input
+            v-model="draft.cycle_phase"
+            name="cycle_phase"
+            maxlength="50"
+            :aria-invalid="Boolean(fieldError('cycle_phase'))"
+            class="kt-input w-full text-foreground"
+          />
+          <span v-if="fieldError('cycle_phase')" class="block text-destructive">{{
+            fieldError('cycle_phase')
+          }}</span>
+        </label>
+        <label class="block space-y-1.5 text-sm font-medium text-mono">
+          <span>Condición</span>
+          <select
+            v-model="draft.project_condition"
+            name="project_condition"
+            :aria-invalid="Boolean(fieldError('project_condition'))"
+            class="kt-select w-full text-foreground"
+          >
+            <option :value="null">Sin especificar</option>
+            <option value="new">Nuevo</option>
+            <option value="continuing">De continuidad</option>
+          </select>
+          <span v-if="fieldError('project_condition')" class="block text-destructive">{{
+            fieldError('project_condition')
+          }}</span>
+        </label>
+        <label class="block space-y-1.5 text-sm font-medium text-mono">
+          <span>Origen de la condición</span>
+          <select
+            v-model="draft.condition_origin"
+            name="condition_origin"
+            :aria-invalid="Boolean(fieldError('condition_origin'))"
+            class="kt-select w-full text-foreground"
+          >
+            <option :value="null">Sin especificar</option>
+            <option value="declared">Declarada</option>
+            <option value="inferred">Inferida</option>
+          </select>
+          <span v-if="fieldError('condition_origin')" class="block text-destructive">{{
+            fieldError('condition_origin')
+          }}</span>
+        </label>
+        <label class="block space-y-1.5 text-sm font-medium text-mono">
+          <span>Estado según la fuente</span>
+          <input
+            v-model="draft.original_status"
+            name="original_status"
+            :aria-invalid="Boolean(fieldError('original_status'))"
+            class="kt-input w-full text-foreground"
+          />
+          <span v-if="fieldError('original_status')" class="block text-destructive">{{
+            fieldError('original_status')
+          }}</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="kt-card min-w-0">
+      <header class="kt-card-header"><h2 class="kt-card-title">Cobertura territorial</h2></header>
+      <div class="kt-card-content space-y-4">
+        <ProjectTerritoryFields
+          v-model="territory"
+          :main-province="project?.main_province"
+          :initial-provinces="project?.provinces"
+          :initial-municipalities="project?.municipalities"
+          :errors="error?.errors ?? {}"
+        />
+        <label class="block space-y-1.5 text-sm font-medium text-mono">
+          <span>Alcance territorial</span>
+          <input
+            v-model="draft.territorial_scope"
+            name="territorial_scope"
+            maxlength="100"
+            :aria-invalid="Boolean(fieldError('territorial_scope'))"
+            class="kt-input w-full text-foreground"
+          />
+          <span v-if="fieldError('territorial_scope')" class="block text-destructive">{{
+            fieldError('territorial_scope')
+          }}</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="kt-card min-w-0">
+      <header class="kt-card-header"><h2 class="kt-card-title">Información financiera</h2></header>
+      <div class="kt-card-content grid gap-4 md:grid-cols-2">
+        <label class="block space-y-1.5 text-sm font-medium text-mono">
+          <span>Costo total en bolivianos</span>
+          <input
+            v-model="draft.total_cost_bob"
+            name="total_cost_bob"
+            inputmode="decimal"
+            :aria-invalid="Boolean(fieldError('total_cost_bob'))"
+            class="kt-input w-full tabular-nums text-foreground"
+          />
+          <span v-if="fieldError('total_cost_bob')" class="block text-destructive">{{
+            fieldError('total_cost_bob')
+          }}</span>
+        </label>
+        <label class="block space-y-1.5 text-sm font-medium text-mono">
+          <span>Fuente de financiamiento</span>
+          <input
+            v-model="draft.funding_source"
+            name="funding_source"
+            maxlength="255"
+            :aria-invalid="Boolean(fieldError('funding_source'))"
+            class="kt-input w-full text-foreground"
+          />
+          <span v-if="fieldError('funding_source')" class="block text-destructive">{{
+            fieldError('funding_source')
+          }}</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="kt-card min-w-0">
+      <header class="kt-card-header"><h2 class="kt-card-title">Información documental</h2></header>
+      <div class="kt-card-content grid gap-4 md:grid-cols-2">
+        <div class="min-w-0 space-y-3 md:col-span-2">
+          <div v-if="canReadSources && draft.institution_id" class="flex flex-wrap items-end gap-2">
+            <label class="min-w-0 grow space-y-1.5 text-sm font-medium text-mono">
+              <span>Buscar fuente de la institución</span>
+              <input
+                v-model="sourceText"
+                type="search"
+                maxlength="150"
+                class="kt-input w-full text-foreground"
+                @keydown.enter.prevent="searchSources"
+              />
+            </label>
+            <button type="button" class="kt-btn kt-btn-outline" @click="searchSources">
+              Buscar fuentes
+            </button>
+          </div>
+          <label class="block space-y-1.5 text-sm font-medium text-mono">
+            <span>Fuente de información principal</span>
+            <select
+              v-model="draft.primary_investment_source_id"
+              name="primary_investment_source_id"
+              :aria-invalid="Boolean(fieldError('primary_investment_source_id'))"
+              class="kt-select w-full text-foreground"
+              :disabled="
+                !draft.institution_id ||
+                (!canReadSources && draft.primary_investment_source_id === null)
+              "
+              @change="sourceChanged(draft.primary_investment_source_id)"
+            >
+              <option :value="null">Sin fuente vinculada</option>
+              <option
+                v-if="
+                  draft.primary_investment_source_id !== null &&
+                  !sources.data.value?.data.some(
+                    (item) => item.id === draft.primary_investment_source_id,
+                  )
+                "
+                :value="draft.primary_investment_source_id"
+              >
+                {{
+                  sourceLabels.get(draft.primary_investment_source_id) ??
+                  'Fuente #' + draft.primary_investment_source_id
+                }}
+              </option>
+              <option
+                v-for="item in sources.data.value?.data ?? []"
+                :key="item.id"
+                :value="item.id"
+              >
+                {{ item.title }}
+              </option>
+            </select>
+            <span
+              v-if="fieldError('primary_investment_source_id')"
+              class="block text-destructive"
+              >{{ fieldError('primary_investment_source_id') }}</span
+            >
+          </label>
+          <p v-if="sourceFromAnotherInstitution" role="status" class="text-sm text-mono">
+            Cambiaste de institución. Revisa la fuente documental vinculada.
+          </p>
+          <p v-if="sources.loading.value" role="status" class="text-sm text-muted-foreground">
+            Cargando fuentes…
+          </p>
+          <p v-else-if="sources.error.value" role="alert" class="text-sm text-destructive">
+            {{ sources.error.value.message }}
+            <button
+              type="button"
+              class="kt-btn kt-btn-sm kt-btn-outline ms-2"
+              @click="sources.reload"
+            >
+              Reintentar fuentes
+            </button>
+          </p>
+          <TerritoryPagination
+            :meta="sources.data.value?.meta ?? null"
+            label="Paginación de fuentes disponibles"
+            @page="sourcePage = $event"
+          />
+        </div>
+        <label class="block space-y-1.5 text-sm font-medium text-mono">
+          <span>Referencia de la fuente</span>
+          <textarea
+            v-model="draft.source_reference"
+            name="source_reference"
+            rows="2"
+            :aria-invalid="Boolean(fieldError('source_reference'))"
+            class="kt-textarea w-full text-foreground"
+          />
+          <span v-if="fieldError('source_reference')" class="block text-destructive">{{
+            fieldError('source_reference')
+          }}</span>
+        </label>
+        <label class="block space-y-1.5 text-sm font-medium text-mono">
+          <span>Año de origen</span>
+          <input
+            v-model.number="draft.source_year"
+            name="source_year"
+            type="number"
+            min="1900"
+            max="2100"
+            :aria-invalid="Boolean(fieldError('source_year'))"
+            class="kt-input w-full text-foreground"
+          />
+          <span v-if="fieldError('source_year')" class="block text-destructive">{{
+            fieldError('source_year')
+          }}</span>
+        </label>
+      </div>
+    </section>
+
+    <div class="flex flex-wrap justify-end gap-2">
+      <button type="button" class="kt-btn kt-btn-outline" :disabled="busy" @click="emit('cancel')">
+        Cancelar
+      </button>
+      <button type="submit" class="kt-btn kt-btn-primary" :disabled="busy || !canSave">
+        {{ busy ? 'Guardando…' : project ? 'Guardar cambios' : 'Registrar proyecto' }}
+      </button>
+    </div>
+  </form>
+</template>

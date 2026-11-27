@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
 import DefaultLayout from '@/layouts/DefaultLayout.vue'
+import { investmentCatalogPages } from '@/modules/investment/navigation'
 
 import pinia from '@/stores'
 import { useAuthStore } from '@/stores/auth'
@@ -116,6 +117,67 @@ const router = createRouter({
             permission: 'regions.view',
           },
         },
+        {
+          path: 'inversiones/proyectos',
+          name: 'investment.projects.index',
+          component: () => import('@/modules/investment/views/InvestmentProjectsView.vue'),
+          meta: {
+            title: 'Proyectos',
+            breadcrumbs: ['Inversiones', 'Proyectos'],
+            permission: 'investment.projects.view',
+          },
+        },
+        {
+          path: 'inversiones/proyectos/nuevo',
+          name: 'investment.projects.create',
+          component: () => import('@/modules/investment/views/InvestmentProjectFormView.vue'),
+          meta: {
+            title: 'Registrar proyecto',
+            breadcrumbs: ['Inversiones', 'Proyectos', 'Registrar'],
+            permission: 'investment.projects.create',
+          },
+        },
+        {
+          path: 'inversiones/proyectos/:projectId(\\d+)',
+          name: 'investment.projects.show',
+          component: () => import('@/modules/investment/views/InvestmentProjectDetailView.vue'),
+          meta: {
+            title: 'Detalle del proyecto',
+            breadcrumbs: ['Inversiones', 'Proyectos', 'Detalle'],
+            permission: 'investment.projects.view',
+          },
+        },
+        {
+          path: 'inversiones/proyectos/:projectId(\\d+)/editar',
+          name: 'investment.projects.edit',
+          component: () => import('@/modules/investment/views/InvestmentProjectFormView.vue'),
+          meta: {
+            title: 'Editar proyecto',
+            breadcrumbs: ['Inversiones', 'Proyectos', 'Editar'],
+            permission: ['investment.projects.view', 'investment.projects.update'],
+          },
+        },
+        {
+          path: 'inversiones/fuentes',
+          name: 'investment.sources.index',
+          component: () => import('@/modules/investment/views/InvestmentSourcesView.vue'),
+          meta: {
+            title: 'Fuentes de información',
+            breadcrumbs: ['Inversiones', 'Fuentes de información'],
+            permission: 'investment.sources.view',
+          },
+        },
+        ...investmentCatalogPages.map(({ catalog, slug, title }) => ({
+          path: 'inversiones/' + slug,
+          name: 'investment.catalogs.' + catalog,
+          component: () => import('@/modules/investment/views/InvestmentCatalogView.vue'),
+          props: { catalog },
+          meta: {
+            title,
+            breadcrumbs: ['Inversiones', title],
+            permission: 'investment.catalogs.view',
+          },
+        })),
         // Página inicial después del login
         {
           path: '',
@@ -214,9 +276,12 @@ router.beforeEach(async (to) => {
     }
   }
 
-  const requiredPermission = to.meta.permission
+  const requiredPermissions = [to.meta.permission ?? []].flat()
 
-  if (requiresAuth && requiredPermission && !authStore.hasPermission(requiredPermission)) {
+  if (
+    requiresAuth &&
+    requiredPermissions.some((permission) => !authStore.hasPermission(permission))
+  ) {
     return {
       name: 'dashboard',
       query: {

@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { useAuthStore } from '@/stores/auth'
 import CartographyNavigation from './CartographyNavigation.vue'
+import InvestmentNavigation from './InvestmentNavigation.vue'
 import TerritoryNavigation from './TerritoryNavigation.vue'
 
 const route = useRoute()
@@ -121,6 +122,7 @@ const isMyAccountActive = computed(() => route.path.startsWith('/account'))
 
             <TerritoryNavigation />
             <CartographyNavigation />
+            <InvestmentNavigation />
 
             <!-- Administration -->
             <div
