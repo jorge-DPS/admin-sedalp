@@ -25,6 +25,11 @@ export const catalogsApi = {
       })
     ).data
   },
+  async show(catalog: InvestmentCatalog, id: number, signal?: AbortSignal): Promise<CatalogEntry> {
+    return (
+      await api.get<DataResponse<CatalogEntry>>(catalogsUrl + '/' + catalog + '/' + id, { signal })
+    ).data.data
+  },
   async create(catalog: InvestmentCatalog, input: CatalogInput): Promise<CatalogEntry> {
     return (await api.post<DataResponse<CatalogEntry>>(catalogsUrl + '/' + catalog, input)).data
       .data

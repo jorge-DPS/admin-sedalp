@@ -8,7 +8,7 @@ import TerritoryPagination from '@/modules/territory/components/TerritoryPaginat
 import { getApiError, type ApiError } from '@/shared/api/errors'
 import type { PaginationMeta } from '@/shared/api/types'
 import { useAuthStore } from '@/stores/auth'
-import { catalogsApi } from '../api/catalogs.api'
+import InvestmentCatalogFilter from '../components/InvestmentCatalogFilter.vue'
 import { projectsApi } from '../api/projects.api'
 import ProjectStatusBadge from '../components/ProjectStatusBadge.vue'
 import type { Project, ProjectFilters, ProjectSort } from '../types/project.types'
@@ -40,10 +40,6 @@ const canCreate = computed(
 )
 const canEdit = computed(() => auth.hasPermission('investment.projects.update'))
 const canReadCatalogs = computed(() => auth.hasPermission('investment.catalogs.view'))
-const selectors = shallowRef<Awaited<ReturnType<typeof catalogsApi.selectors>> | null>(null)
-const selectorError = ref('')
-const selectorsLoading = ref(false)
-let selectorRequest: AbortController | undefined
 
 function queryNumber(value: unknown, min = 1, max = Number.MAX_SAFE_INTEGER): number | null {
   if (typeof value !== 'string' || !/^\d+$/.test(value)) return null
@@ -162,27 +158,6 @@ async function loadProjects() {
   }
 }
 
-async function loadSelectors() {
-  selectorRequest?.abort()
-  if (!canReadCatalogs.value) {
-    selectors.value = null
-    selectorsLoading.value = false
-    return
-  }
-  const controller = new AbortController()
-  selectorRequest = controller
-  selectorError.value = ''
-  selectorsLoading.value = true
-  try {
-    const result = await catalogsApi.selectors(controller.signal)
-    if (!controller.signal.aborted) selectors.value = result
-  } catch (failure) {
-    if (!controller.signal.aborted) selectorError.value = getApiError(failure).message
-  } finally {
-    if (!controller.signal.aborted) selectorsLoading.value = false
-  }
-}
-
 watch(
   () => (route.name === 'investment.projects.index' ? route.query : null),
   (query) => {
@@ -192,11 +167,7 @@ watch(
   },
   { immediate: true },
 )
-watch(canReadCatalogs, loadSelectors, { immediate: true })
-onScopeDispose(() => {
-  projectRequest?.abort()
-  selectorRequest?.abort()
-})
+onScopeDispose(() => projectRequest?.abort())
 
 function applyFilters() {
   const query = requestParams(draft.value, 1)
@@ -235,7 +206,7 @@ function changePage(page: number) {
               type="search"
               class="kt-input w-full text-foreground"
               maxlength="150"
-              placeholder="Nombre o código de origen…"
+              placeholder="Nombre o código…"
             />
           </label>
           <button class="kt-btn kt-btn-primary" type="submit">
@@ -259,56 +230,19 @@ function changePage(page: number) {
           >
             Filtros avanzados
           </summary>
-          <form class="mt-4 space-y-4" @submit.prevent="applyFilters">
+          <form v-if="advancedOpen" class="mt-4 space-y-4" @submit.prevent="applyFilters">
             <div
               v-if="canReadCatalogs"
               class="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-3"
             >
-              <label
+              <InvestmentCatalogFilter
                 v-for="field in catalogFields"
                 :key="field.key"
-                class="flex flex-col gap-1.5 text-sm font-medium text-mono"
-              >
-                {{ field.label }}
-                <select
-                  v-model="draft[field.key]"
-                  :name="field.key"
-                  class="kt-select w-full text-foreground"
-                  :disabled="selectorsLoading || Boolean(selectorError)"
-                >
-                  <option :value="null">{{ selectorsLoading ? 'Cargando…' : 'Cualquiera' }}</option>
-                  <option
-                    v-if="
-                      draft[field.key] !== null &&
-                      !selectors?.[field.catalog]?.some((item) => item.id === draft[field.key])
-                    "
-                    :value="draft[field.key]"
-                  >
-                    Registro #{{ draft[field.key] }}
-                  </option>
-                  <option
-                    v-for="item in selectors?.[field.catalog] ?? []"
-                    :key="item.id"
-                    :value="item.id"
-                  >
-                    {{ item.name }}
-                  </option>
-                </select>
-              </label>
-              <div
-                v-if="selectorError"
-                class="text-sm text-destructive sm:col-span-2 xl:col-span-3"
-                role="alert"
-              >
-                {{ selectorError }}
-                <button
-                  class="kt-btn kt-btn-outline kt-btn-sm ms-2"
-                  type="button"
-                  @click="loadSelectors"
-                >
-                  Reintentar catálogos
-                </button>
-              </div>
+                v-model="draft[field.key]"
+                :catalog="field.catalog"
+                :label="field.label"
+                :name="field.key"
+              />
             </div>
             <fieldset
               class="grid grid-cols-1 items-start gap-4 border-t border-border pt-3 sm:grid-cols-2 xl:grid-cols-3"

@@ -8,7 +8,7 @@ import { useMunicipalQuery } from '../composables/useMunicipalQuery'
 import { positiveId } from '../utils/municipal.format'
 import MunicipalFeedback from '../components/MunicipalFeedback.vue'
 import MunicipalPageHeader from '../components/MunicipalPageHeader.vue'
-import MunicipalFormDialog from '../components/MunicipalFormDialog.vue'
+import FormDialog from '@/components/ui/FormDialog.vue'
 import PoaForm from '../components/PoaForm.vue'
 import PoaDocumentsPanel from '../components/PoaDocumentsPanel.vue'
 import type { MunicipalPoa } from '../types/poa.types'
@@ -19,7 +19,7 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const notice = ref('')
-const editor = ref<InstanceType<typeof MunicipalFormDialog>>()
+const editor = ref<InstanceType<typeof FormDialog>>()
 const documentDirty = ref(false)
 const documentBusy = ref(false)
 const formBusy = ref(false)
@@ -124,7 +124,7 @@ function saved(value: MunicipalPoa) {
         @dirty="documentDirty = $event"
         @busy="documentBusy = $event"
       />
-      <MunicipalFormDialog
+      <FormDialog
         v-if="editing && canEdit && municipality"
         ref="editor"
         title="Editar POA municipal"
@@ -144,7 +144,7 @@ function saved(value: MunicipalPoa) {
           @saved="saved"
           @close="editor?.requestClose()"
         />
-      </MunicipalFormDialog>
+      </FormDialog>
     </template>
   </div>
 </template>

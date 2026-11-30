@@ -4,7 +4,7 @@ import type { MunicipalAuthority, MunicipalAuthorityRole } from '../../types/aut
 import type { MunicipalTerm } from '../../types/term.types'
 import { authoritiesApi } from '../../api/authorities.api'
 import { useMunicipalQuery } from '../../composables/useMunicipalQuery'
-import MunicipalFormDialog from '../MunicipalFormDialog.vue'
+import FormDialog from '@/components/ui/FormDialog.vue'
 import MunicipalFeedback from '../MunicipalFeedback.vue'
 import AuthorityForm from './AuthorityForm.vue'
 
@@ -26,7 +26,7 @@ const emit = defineEmits<{
   busy: [value: boolean]
   dirty: [value: boolean]
 }>()
-const editor = ref<InstanceType<typeof MunicipalFormDialog>>()
+const editor = ref<InstanceType<typeof FormDialog>>()
 const busy = ref(false)
 const dirty = ref(false)
 const draft = shallowRef<MunicipalAuthority>()
@@ -60,7 +60,7 @@ function persisted(value: MunicipalAuthority) {
 </script>
 
 <template>
-  <MunicipalFormDialog
+  <FormDialog
     ref="editor"
     :title="title"
     :description="term.label"
@@ -88,5 +88,5 @@ function persisted(value: MunicipalAuthority) {
       @persisted="persisted"
       @saved="emit('saved', $event)"
     />
-  </MunicipalFormDialog>
+  </FormDialog>
 </template>

@@ -1,4 +1,5 @@
 import type { Municipality, Province } from '@/modules/territory/types/territory.types'
+import type { InvestmentSource } from './sources.types'
 
 export interface ProjectPayload {
   institution_id: number
@@ -44,7 +45,7 @@ export interface Project extends ProjectValues {
   intervention_type?: ProjectCatalogEntry | null
   project_status?: ProjectCatalogEntry | null
   main_province?: Province | null
-  primary_investment_source?: { id: number; title: string } | null
+  primary_investment_source?: Pick<InvestmentSource, 'id' | 'title' | 'institution_id'> | null
   provinces?: Province[]
   municipalities?: Municipality[]
   created_at: string | null

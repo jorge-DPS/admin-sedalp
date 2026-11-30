@@ -39,7 +39,7 @@ const breadcrumbs = computed(() => route.meta.breadcrumbs ?? [currentPage.value]
         type="button"
         @click="$emit('action')"
       >
-        <i class="ki-filled" :class="actionIcon"></i>
+        <i class="ki-filled" :class="actionIcon" aria-hidden="true"></i>
         {{ actionLabel }}
       </button>
     </div>

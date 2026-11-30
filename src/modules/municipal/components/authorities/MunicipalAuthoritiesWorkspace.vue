@@ -14,7 +14,7 @@ import { positiveId } from '../../utils/municipal.format'
 import TerritoryPagination from '@/modules/territory/components/TerritoryPagination.vue'
 import MunicipalFeedback from '../MunicipalFeedback.vue'
 import MunicipalPageHeader from '../MunicipalPageHeader.vue'
-import MunicipalFormDialog from '../MunicipalFormDialog.vue'
+import FormDialog from '@/components/ui/FormDialog.vue'
 import MunicipalTermForm from './MunicipalTermForm.vue'
 import MayorSection from './MayorSection.vue'
 import AuthorityList from './AuthorityList.vue'
@@ -41,7 +41,7 @@ const authorityDirty = ref(false)
 const busy = computed(() => termBusy.value || authorityBusy.value || publicationBusy.value)
 const dirty = computed(() => termDirty.value || authorityDirty.value)
 const authorityEditor = shallowRef<{ role: MunicipalAuthorityRole; id?: number }>()
-const termEditor = ref<InstanceType<typeof MunicipalFormDialog>>()
+const termEditor = ref<InstanceType<typeof FormDialog>>()
 const notice = ref('')
 const mayorSearch = ref<{ name: string }>()
 const councilSearch = ref<{ name: string }>()
@@ -449,7 +449,7 @@ watch(legacyFiltered, () => {
         </div>
       </details>
     </div>
-    <MunicipalFormDialog
+    <FormDialog
       v-if="termPanel"
       ref="termEditor"
       :title="termPanel === 'create' ? 'Nueva gestión municipal' : 'Período de la gestión'"
@@ -467,7 +467,7 @@ watch(legacyFiltered, () => {
         @saved="termSaved"
         @close="termEditor?.requestClose()"
       />
-    </MunicipalFormDialog>
+    </FormDialog>
     <AuthorityEditorDialog
       v-if="authorityEditor && selectedTerm"
       :municipality-id="municipalityId"

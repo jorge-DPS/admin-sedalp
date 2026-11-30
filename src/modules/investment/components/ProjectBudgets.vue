@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
-import MunicipalFormDialog from '@/modules/municipal/components/MunicipalFormDialog.vue'
+import FormDialog from '@/components/ui/FormDialog.vue'
 import TerritoryPagination from '@/modules/territory/components/TerritoryPagination.vue'
 import { firstFieldError, getApiError, type ApiError } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
@@ -133,7 +133,7 @@ function allowLeave() {
     (!modal.value || !dirty.value || window.confirm('¿Descartar los cambios del presupuesto?'))
   )
 }
-onBeforeRouteLeave(allowLeave)
+onBeforeRouteLeave((to) => (to.name === 'login' && !auth.isAuthenticated) || allowLeave())
 onBeforeRouteUpdate((to, from) => to.params.projectId === from.params.projectId || allowLeave())
 function beforeUnload(event: BeforeUnloadEvent) {
   if (modal.value && (dirty.value || busy.value)) event.preventDefault()
@@ -141,13 +141,13 @@ function beforeUnload(event: BeforeUnloadEvent) {
 window.addEventListener('beforeunload', beforeUnload)
 onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
 
-async function showError(error: ApiError) {
-  failure.value = error
+async function focusError() {
   await nextTick()
   formElement.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
 }
 function invalid(field: string, message: string) {
-  return showError({ status: null, message, errors: { [field]: [message] } })
+  failure.value = { status: null, message, errors: { [field]: [message] } }
+  return focusError()
 }
 
 async function save() {
@@ -189,7 +189,7 @@ async function save() {
       const result = await budgetsApi.revise(props.projectId, budget.id, input)
       const changed = result.revisions_count !== budget.revisions_count
       success.value = changed
-        ? 'Se registró la revisión presupuestaria.'
+        ? 'El presupuesto refleja los valores enviados. Consulta el historial.'
         : 'El presupuesto ya tenía estos valores.'
       const lastPage = Math.max(
         1,
@@ -215,10 +215,11 @@ async function save() {
     modal.value = null
     await budgets.reload()
   } catch (error) {
-    await showError(getApiError(error))
+    failure.value = getApiError(error)
   } finally {
     busy.value = false
   }
+  if (failure.value) await focusError()
 }
 </script>
 
@@ -448,7 +449,7 @@ async function save() {
     </div>
   </section>
 
-  <MunicipalFormDialog
+  <FormDialog
     v-if="modal"
     :title="modal === 'create' ? 'Registrar presupuesto' : 'Registrar revisión presupuestaria'"
     :busy="busy"
@@ -457,208 +458,216 @@ async function save() {
     @close="modal = null"
   >
     <form ref="formElement" class="space-y-4" autocomplete="off" @submit.prevent="save">
-      <p
-        v-if="failure"
-        role="alert"
-        class="rounded-lg bg-destructive/10 p-3 text-sm text-destructive"
-      >
-        {{ failure.message }}
-      </p>
-      <div v-if="original" class="rounded-lg bg-secondary p-3 text-sm text-mono">
-        Gestión {{ original.fiscal_year }}. Importe vigente {{ formatMoney(original.amount_bob) }}.
-      </div>
-      <div class="grid gap-4 sm:grid-cols-2">
-        <label v-if="modal === 'create'" class="block space-y-1.5 text-sm font-medium text-mono">
-          <span>Gestión</span>
-          <input
-            v-model="draft.fiscal_year"
-            name="fiscal_year"
-            type="number"
-            min="1900"
-            max="2100"
-            required
-            :aria-invalid="Boolean(fieldError('fiscal_year'))"
-            class="kt-input w-full text-foreground"
-          />
-          <span v-if="fieldError('fiscal_year')" class="block text-destructive">{{
-            fieldError('fiscal_year')
-          }}</span>
-        </label>
-        <label class="block space-y-1.5 text-sm font-medium text-mono">
-          <span>Disponibilidad</span>
-          <select
-            v-model="draft.availability_status"
-            name="availability_status"
-            :aria-invalid="Boolean(fieldError('availability_status'))"
-            class="kt-select w-full text-foreground"
+      <p v-if="busy" role="status" class="sr-only">Guardando…</p>
+      <fieldset :disabled="busy" class="min-w-0 space-y-4">
+        <p
+          v-if="failure"
+          role="alert"
+          class="rounded-lg bg-destructive/10 p-3 text-sm text-destructive"
+        >
+          {{ failure.message }}
+        </p>
+        <div v-if="original" class="rounded-lg bg-secondary p-3 text-sm text-mono">
+          Gestión {{ original.fiscal_year }}. Importe vigente
+          {{ formatMoney(original.amount_bob) }}.
+        </div>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <label v-if="modal === 'create'" class="block space-y-1.5 text-sm font-medium text-mono">
+            <span>Gestión</span>
+            <input
+              v-model="draft.fiscal_year"
+              name="fiscal_year"
+              type="number"
+              min="1900"
+              max="2100"
+              required
+              :aria-invalid="Boolean(fieldError('fiscal_year'))"
+              class="kt-input w-full text-foreground"
+            />
+            <span v-if="fieldError('fiscal_year')" class="block text-destructive">{{
+              fieldError('fiscal_year')
+            }}</span>
+          </label>
+          <label class="block space-y-1.5 text-sm font-medium text-mono">
+            <span>Disponibilidad</span>
+            <select
+              v-model="draft.availability_status"
+              name="availability_status"
+              :aria-invalid="Boolean(fieldError('availability_status'))"
+              class="kt-select w-full text-foreground"
+            >
+              <option v-for="(label, value) in availability" :key="value" :value="value">
+                {{ label }}
+              </option>
+            </select>
+            <span v-if="fieldError('availability_status')" class="block text-destructive">{{
+              fieldError('availability_status')
+            }}</span>
+          </label>
+          <label
+            v-if="draft.availability_status === 'reported'"
+            class="block space-y-1.5 text-sm font-medium text-mono"
           >
-            <option v-for="(label, value) in availability" :key="value" :value="value">
-              {{ label }}
+            <span>Importe en bolivianos</span>
+            <input
+              v-model="draft.amount_bob"
+              name="amount_bob"
+              inputmode="decimal"
+              required
+              :aria-invalid="Boolean(fieldError('amount_bob'))"
+              class="kt-input w-full tabular-nums text-foreground"
+            />
+            <span v-if="fieldError('amount_bob')" class="block text-destructive">{{
+              fieldError('amount_bob')
+            }}</span>
+          </label>
+          <label v-if="modal === 'create'" class="block space-y-1.5 text-sm font-medium text-mono">
+            <span>Fecha de verificación</span>
+            <input
+              v-model="draft.verified_at"
+              name="verified_at"
+              type="date"
+              :aria-invalid="Boolean(fieldError('verified_at'))"
+              class="kt-input w-full text-foreground"
+            />
+            <span v-if="fieldError('verified_at')" class="block text-destructive">{{
+              fieldError('verified_at')
+            }}</span>
+          </label>
+          <label v-else class="block space-y-1.5 text-sm font-medium text-mono">
+            <span>Fecha efectiva</span>
+            <input
+              v-model="draft.effective_date"
+              name="effective_date"
+              type="date"
+              :aria-invalid="Boolean(fieldError('effective_date'))"
+              class="kt-input w-full text-foreground"
+            />
+            <span v-if="fieldError('effective_date')" class="block text-destructive">{{
+              fieldError('effective_date')
+            }}</span>
+          </label>
+        </div>
+        <div v-if="canReadSources" class="flex flex-wrap items-end gap-2">
+          <label class="min-w-0 grow space-y-1.5 text-sm font-medium text-mono">
+            <span>Buscar fuente documental</span>
+            <input
+              v-model="sourceText"
+              type="search"
+              maxlength="150"
+              class="kt-input w-full text-foreground"
+              @keydown.enter.prevent="searchSources"
+            />
+          </label>
+          <button type="button" class="kt-btn kt-btn-outline" @click="searchSources">
+            Buscar fuentes
+          </button>
+        </div>
+        <label class="block space-y-1.5 text-sm font-medium text-mono">
+          <span>Fuente documental</span>
+          <select
+            v-model="draft.investment_source_id"
+            name="investment_source_id"
+            class="kt-select w-full text-foreground"
+            :disabled="!canReadSources"
+            :aria-invalid="Boolean(fieldError('investment_source_id'))"
+            @change="sourceChanged"
+          >
+            <option :value="null">Sin fuente vinculada</option>
+            <option
+              v-if="
+                draft.investment_source_id !== null &&
+                !sources.data.value?.data.some((item) => item.id === draft.investment_source_id)
+              "
+              :value="draft.investment_source_id"
+            >
+              {{ sourceName || 'Fuente #' + draft.investment_source_id }}
+            </option>
+            <option v-for="item in sources.data.value?.data ?? []" :key="item.id" :value="item.id">
+              {{ item.title }}
             </option>
           </select>
-          <span v-if="fieldError('availability_status')" class="block text-destructive">{{
-            fieldError('availability_status')
+          <span v-if="fieldError('investment_source_id')" class="block text-destructive">{{
+            fieldError('investment_source_id')
           }}</span>
         </label>
-        <label
-          v-if="draft.availability_status === 'reported'"
-          class="block space-y-1.5 text-sm font-medium text-mono"
+        <p v-if="sources.loading.value" role="status" class="text-sm text-muted-foreground">
+          Cargando fuentes…
+        </p>
+        <div
+          v-else-if="sources.error.value"
+          role="alert"
+          class="space-y-2 text-sm text-destructive"
         >
-          <span>Importe en bolivianos</span>
-          <input
-            v-model="draft.amount_bob"
-            name="amount_bob"
-            inputmode="decimal"
-            required
-            :aria-invalid="Boolean(fieldError('amount_bob'))"
-            class="kt-input w-full tabular-nums text-foreground"
-          />
-          <span v-if="fieldError('amount_bob')" class="block text-destructive">{{
-            fieldError('amount_bob')
-          }}</span>
-        </label>
+          <p>{{ sources.error.value.message }}</p>
+          <button type="button" class="kt-btn kt-btn-sm kt-btn-outline" @click="sources.reload">
+            Reintentar fuentes
+          </button>
+        </div>
+        <TerritoryPagination
+          :meta="sources.data.value?.meta ?? null"
+          label="Paginación de fuentes disponibles"
+          @page="sourcePage = $event"
+        />
+        <div class="grid gap-4 sm:grid-cols-2">
+          <label class="block space-y-1.5 text-sm font-medium text-mono">
+            <span>Referencia documental</span>
+            <input
+              v-model="draft.source_reference"
+              name="source_reference"
+              :aria-invalid="Boolean(fieldError('source_reference'))"
+              class="kt-input w-full text-foreground"
+            />
+            <span v-if="fieldError('source_reference')" class="block text-destructive">{{
+              fieldError('source_reference')
+            }}</span>
+          </label>
+          <label class="block space-y-1.5 text-sm font-medium text-mono">
+            <span>Fuente de financiamiento</span>
+            <input
+              v-model="draft.funding_source"
+              name="funding_source"
+              maxlength="255"
+              :aria-invalid="Boolean(fieldError('funding_source'))"
+              class="kt-input w-full text-foreground"
+            />
+            <span v-if="fieldError('funding_source')" class="block text-destructive">{{
+              fieldError('funding_source')
+            }}</span>
+          </label>
+        </div>
         <label v-if="modal === 'create'" class="block space-y-1.5 text-sm font-medium text-mono">
-          <span>Fecha de verificación</span>
-          <input
-            v-model="draft.verified_at"
-            name="verified_at"
-            type="date"
-            :aria-invalid="Boolean(fieldError('verified_at'))"
-            class="kt-input w-full text-foreground"
+          <span>Notas</span>
+          <textarea
+            v-model="draft.notes"
+            name="notes"
+            rows="3"
+            :aria-invalid="Boolean(fieldError('notes'))"
+            class="kt-textarea w-full text-foreground"
           />
-          <span v-if="fieldError('verified_at')" class="block text-destructive">{{
-            fieldError('verified_at')
+          <span v-if="fieldError('notes')" class="block text-destructive">{{
+            fieldError('notes')
           }}</span>
         </label>
         <label v-else class="block space-y-1.5 text-sm font-medium text-mono">
-          <span>Fecha efectiva</span>
-          <input
-            v-model="draft.effective_date"
-            name="effective_date"
-            type="date"
-            :aria-invalid="Boolean(fieldError('effective_date'))"
-            class="kt-input w-full text-foreground"
+          <span>Motivo</span>
+          <textarea
+            v-model="draft.reason"
+            name="reason"
+            rows="3"
+            :aria-invalid="Boolean(fieldError('reason'))"
+            class="kt-textarea w-full text-foreground"
           />
-          <span v-if="fieldError('effective_date')" class="block text-destructive">{{
-            fieldError('effective_date')
+          <span v-if="fieldError('reason')" class="block text-destructive">{{
+            fieldError('reason')
           }}</span>
         </label>
-      </div>
-      <div v-if="canReadSources" class="flex flex-wrap items-end gap-2">
-        <label class="min-w-0 grow space-y-1.5 text-sm font-medium text-mono">
-          <span>Buscar fuente documental</span>
-          <input
-            v-model="sourceText"
-            type="search"
-            maxlength="150"
-            class="kt-input w-full text-foreground"
-            @keydown.enter.prevent="searchSources"
-          />
-        </label>
-        <button type="button" class="kt-btn kt-btn-outline" @click="searchSources">
-          Buscar fuentes
-        </button>
-      </div>
-      <label class="block space-y-1.5 text-sm font-medium text-mono">
-        <span>Fuente documental</span>
-        <select
-          v-model="draft.investment_source_id"
-          name="investment_source_id"
-          class="kt-select w-full text-foreground"
-          :disabled="!canReadSources"
-          :aria-invalid="Boolean(fieldError('investment_source_id'))"
-          @change="sourceChanged"
-        >
-          <option :value="null">Sin fuente vinculada</option>
-          <option
-            v-if="
-              draft.investment_source_id !== null &&
-              !sources.data.value?.data.some((item) => item.id === draft.investment_source_id)
-            "
-            :value="draft.investment_source_id"
-          >
-            {{ sourceName || 'Fuente #' + draft.investment_source_id }}
-          </option>
-          <option v-for="item in sources.data.value?.data ?? []" :key="item.id" :value="item.id">
-            {{ item.title }}
-          </option>
-        </select>
-        <span v-if="fieldError('investment_source_id')" class="block text-destructive">{{
-          fieldError('investment_source_id')
-        }}</span>
-      </label>
-      <p v-if="sources.loading.value" role="status" class="text-sm text-muted-foreground">
-        Cargando fuentes…
-      </p>
-      <div v-else-if="sources.error.value" role="alert" class="space-y-2 text-sm text-destructive">
-        <p>{{ sources.error.value.message }}</p>
-        <button type="button" class="kt-btn kt-btn-sm kt-btn-outline" @click="sources.reload">
-          Reintentar fuentes
-        </button>
-      </div>
-      <TerritoryPagination
-        :meta="sources.data.value?.meta ?? null"
-        label="Paginación de fuentes disponibles"
-        @page="sourcePage = $event"
-      />
-      <div class="grid gap-4 sm:grid-cols-2">
-        <label class="block space-y-1.5 text-sm font-medium text-mono">
-          <span>Referencia documental</span>
-          <input
-            v-model="draft.source_reference"
-            name="source_reference"
-            :aria-invalid="Boolean(fieldError('source_reference'))"
-            class="kt-input w-full text-foreground"
-          />
-          <span v-if="fieldError('source_reference')" class="block text-destructive">{{
-            fieldError('source_reference')
-          }}</span>
-        </label>
-        <label class="block space-y-1.5 text-sm font-medium text-mono">
-          <span>Fuente de financiamiento</span>
-          <input
-            v-model="draft.funding_source"
-            name="funding_source"
-            maxlength="255"
-            :aria-invalid="Boolean(fieldError('funding_source'))"
-            class="kt-input w-full text-foreground"
-          />
-          <span v-if="fieldError('funding_source')" class="block text-destructive">{{
-            fieldError('funding_source')
-          }}</span>
-        </label>
-      </div>
-      <label v-if="modal === 'create'" class="block space-y-1.5 text-sm font-medium text-mono">
-        <span>Notas</span>
-        <textarea
-          v-model="draft.notes"
-          name="notes"
-          rows="3"
-          :aria-invalid="Boolean(fieldError('notes'))"
-          class="kt-textarea w-full text-foreground"
-        />
-        <span v-if="fieldError('notes')" class="block text-destructive">{{
-          fieldError('notes')
-        }}</span>
-      </label>
-      <label v-else class="block space-y-1.5 text-sm font-medium text-mono">
-        <span>Motivo</span>
-        <textarea
-          v-model="draft.reason"
-          name="reason"
-          rows="3"
-          :aria-invalid="Boolean(fieldError('reason'))"
-          class="kt-textarea w-full text-foreground"
-        />
-        <span v-if="fieldError('reason')" class="block text-destructive">{{
-          fieldError('reason')
-        }}</span>
-      </label>
-      <div class="flex justify-end">
-        <button type="submit" class="kt-btn kt-btn-primary" :disabled="busy || !canSave">
-          {{ busy ? 'Guardando…' : 'Guardar' }}
-        </button>
-      </div>
+        <div class="flex justify-end">
+          <button type="submit" class="kt-btn kt-btn-primary" :disabled="busy || !canSave">
+            {{ busy ? 'Guardando…' : 'Guardar' }}
+          </button>
+        </div>
+      </fieldset>
     </form>
-  </MunicipalFormDialog>
+  </FormDialog>
 </template>

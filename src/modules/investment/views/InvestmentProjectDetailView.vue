@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import AccessPageHeader from '@/components/ui/AccessPageHeader.vue'
-import MunicipalFormDialog from '@/modules/municipal/components/MunicipalFormDialog.vue'
+import FormDialog from '@/components/ui/FormDialog.vue'
 import { getApiError, type ApiError } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import { projectsApi } from '../api/projects.api'
@@ -211,6 +211,13 @@ async function confirmAction() {
     busy.value = false
   }
 }
+function canLeaveDuringAction() {
+  return !busy.value || action.value === null
+}
+onBeforeRouteLeave((to) => (to.name === 'login' && !auth.isAuthenticated) || canLeaveDuringAction())
+onBeforeRouteUpdate(
+  (to, from) => to.params.projectId === from.params.projectId || canLeaveDuringAction(),
+)
 watch(projectId, load, { immediate: true })
 onScopeDispose(() => request?.abort())
 </script>
@@ -324,7 +331,7 @@ onScopeDispose(() => request?.abort())
     </template>
   </div>
 
-  <MunicipalFormDialog
+  <FormDialog
     v-if="confirmation"
     :title="confirmation.title"
     :description="confirmation.message"
@@ -346,5 +353,5 @@ onScopeDispose(() => request?.abort())
         {{ busy ? 'Procesando…' : confirmation.button }}
       </button>
     </div>
-  </MunicipalFormDialog>
+  </FormDialog>
 </template>

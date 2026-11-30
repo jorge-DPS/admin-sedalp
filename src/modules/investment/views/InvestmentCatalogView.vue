@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import AccessPageHeader from '@/components/ui/AccessPageHeader.vue'
-import MunicipalFormDialog from '@/modules/municipal/components/MunicipalFormDialog.vue'
+import FormDialog from '@/components/ui/FormDialog.vue'
 import TerritoryPagination from '@/modules/territory/components/TerritoryPagination.vue'
 import { firstFieldError, getApiError, type ApiError } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
@@ -82,7 +82,7 @@ function allowLeave() {
     (!busy.value && (!dirty.value || window.confirm('¿Descartar los cambios del catálogo?')))
   )
 }
-onBeforeRouteLeave(allowLeave)
+onBeforeRouteLeave((to) => (to.name === 'login' && !auth.isAuthenticated) || allowLeave())
 onBeforeRouteUpdate((to, from) => to.name === from.name || allowLeave())
 function beforeUnload(event: BeforeUnloadEvent) {
   if (open.value && (dirty.value || busy.value)) event.preventDefault()
@@ -123,10 +123,12 @@ async function save() {
     await query.reload()
   } catch (failure) {
     error.value = getApiError(failure)
-    await nextTick()
-    formElement.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
   } finally {
     busy.value = false
+  }
+  if (error.value) {
+    await nextTick()
+    formElement.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
   }
 }
 </script>
@@ -232,7 +234,7 @@ async function save() {
     </section>
   </div>
 
-  <MunicipalFormDialog
+  <FormDialog
     v-if="open"
     :title="editing ? 'Editar registro' : 'Nuevo registro'"
     :busy="busy"
@@ -240,72 +242,75 @@ async function save() {
     @close="open = false"
   >
     <form ref="formElement" class="space-y-4" autocomplete="off" @submit.prevent="save">
-      <p
-        v-if="error"
-        role="alert"
-        class="rounded-lg bg-destructive/10 p-3 text-sm text-destructive"
-      >
-        {{ error.message }}
-      </p>
-      <label class="block space-y-1.5 text-sm font-medium text-mono">
-        <span>Nombre</span>
-        <input
-          v-model="form.name"
-          name="name"
-          class="kt-input w-full text-foreground"
-          :maxlength="limit[catalog]"
-          :aria-invalid="Boolean(fieldError('name'))"
-          required
-        />
-        <span v-if="fieldError('name')" class="block text-destructive">{{
-          fieldError('name')
-        }}</span>
-      </label>
-      <label v-if="codeLimit" class="block space-y-1.5 text-sm font-medium text-mono">
-        <span>Código</span>
-        <input
-          v-model="form.code"
-          name="code"
-          class="kt-input w-full text-foreground"
-          :maxlength="codeLimit"
-          :aria-invalid="Boolean(fieldError('code'))"
-          spellcheck="false"
-          required
-        />
-        <span v-if="fieldError('code')" class="block text-destructive">{{
-          fieldError('code')
-        }}</span>
-      </label>
-      <label
-        v-if="catalog === 'project_statuses'"
-        class="block space-y-1.5 text-sm font-medium text-mono"
-      >
-        <span>Semáforo</span>
-        <select
-          v-model="form.traffic_light"
-          name="traffic_light"
-          class="kt-select w-full text-foreground"
-          :aria-invalid="Boolean(fieldError('traffic_light'))"
-          required
+      <p v-if="busy" role="status" class="sr-only">Guardando…</p>
+      <fieldset :disabled="busy" class="min-w-0 space-y-4">
+        <p
+          v-if="error"
+          role="alert"
+          class="rounded-lg bg-destructive/10 p-3 text-sm text-destructive"
         >
-          <option value="">Selecciona un color</option>
-          <option v-for="(label, value) in trafficLabels" :key="value" :value="value">
-            {{ label }}
-          </option>
-        </select>
-        <span v-if="fieldError('traffic_light')" class="block text-destructive">{{
-          fieldError('traffic_light')
-        }}</span>
-      </label>
-      <label class="flex w-fit items-center gap-2 text-sm font-medium text-mono"
-        ><input v-model="form.active" name="active" type="checkbox" class="kt-checkbox" />
-        Activo</label
-      >
-      <div class="flex justify-end">
-        <button type="submit" class="kt-btn kt-btn-primary" :disabled="busy || !canSave">
-          {{ busy ? 'Guardando…' : 'Guardar' }}
-        </button>
-      </div>
+          {{ error.message }}
+        </p>
+        <label class="block space-y-1.5 text-sm font-medium text-mono">
+          <span>Nombre</span>
+          <input
+            v-model="form.name"
+            name="name"
+            class="kt-input w-full text-foreground"
+            :maxlength="limit[catalog]"
+            :aria-invalid="Boolean(fieldError('name'))"
+            required
+          />
+          <span v-if="fieldError('name')" class="block text-destructive">{{
+            fieldError('name')
+          }}</span>
+        </label>
+        <label v-if="codeLimit" class="block space-y-1.5 text-sm font-medium text-mono">
+          <span>Código</span>
+          <input
+            v-model="form.code"
+            name="code"
+            class="kt-input w-full text-foreground"
+            :maxlength="codeLimit"
+            :aria-invalid="Boolean(fieldError('code'))"
+            spellcheck="false"
+            required
+          />
+          <span v-if="fieldError('code')" class="block text-destructive">{{
+            fieldError('code')
+          }}</span>
+        </label>
+        <label
+          v-if="catalog === 'project_statuses'"
+          class="block space-y-1.5 text-sm font-medium text-mono"
+        >
+          <span>Semáforo</span>
+          <select
+            v-model="form.traffic_light"
+            name="traffic_light"
+            class="kt-select w-full text-foreground"
+            :aria-invalid="Boolean(fieldError('traffic_light'))"
+            required
+          >
+            <option value="">Selecciona un color</option>
+            <option v-for="(label, value) in trafficLabels" :key="value" :value="value">
+              {{ label }}
+            </option>
+          </select>
+          <span v-if="fieldError('traffic_light')" class="block text-destructive">{{
+            fieldError('traffic_light')
+          }}</span>
+        </label>
+        <label class="flex w-fit items-center gap-2 text-sm font-medium text-mono"
+          ><input v-model="form.active" name="active" type="checkbox" class="kt-checkbox" />
+          Activo</label
+        >
+        <div class="flex justify-end">
+          <button type="submit" class="kt-btn kt-btn-primary" :disabled="busy || !canSave">
+            {{ busy ? 'Guardando…' : 'Guardar' }}
+          </button>
+        </div>
+      </fieldset>
     </form>
-  </MunicipalFormDialog>
+  </FormDialog>
 </template>

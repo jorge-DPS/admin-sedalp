@@ -15,6 +15,7 @@ const keepEditing = ref<HTMLButtonElement>()
 const discard = ref(false)
 const id = useId()
 const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+const returnRegion = previousFocus?.closest<HTMLElement>('section, main')
 let previousOverflow = ''
 
 function requestClose() {
@@ -47,7 +48,14 @@ onMounted(() => {
 onBeforeUnmount(() => {
   dialog.value?.close()
   document.body.style.overflow = previousOverflow
-  void nextTick(() => previousFocus?.focus({ preventScroll: true }))
+  void nextTick(() => {
+    if (previousFocus?.isConnected) {
+      previousFocus.focus({ preventScroll: true })
+    } else if (returnRegion?.isConnected) {
+      if (!returnRegion.hasAttribute('tabindex')) returnRegion.tabIndex = -1
+      returnRegion.focus({ preventScroll: true })
+    }
+  })
 })
 defineExpose({ requestClose })
 </script>

@@ -4,13 +4,13 @@ import type { Municipality } from '@/modules/territory/types/territory.types'
 import type { MunicipalPoa } from '../types/poa.types'
 import PoaList from '../components/PoaList.vue'
 import PoaForm from '../components/PoaForm.vue'
-import MunicipalFormDialog from '../components/MunicipalFormDialog.vue'
+import FormDialog from '@/components/ui/FormDialog.vue'
 
 defineProps<{ municipalityId: number; municipality: Municipality | null }>()
 const emit = defineEmits<{ busy: [boolean]; dirty: [boolean] }>()
 const editing = shallowRef<MunicipalPoa | 'new' | null>(null)
 const savedRecord = shallowRef<{ poaId: number; created: boolean }>()
-const editor = ref<InstanceType<typeof MunicipalFormDialog>>()
+const editor = ref<InstanceType<typeof FormDialog>>()
 const busy = ref(false)
 const dirty = ref(false)
 
@@ -41,7 +41,7 @@ function saved(poa: MunicipalPoa) {
     @create="editing = 'new'"
     @edit="editing = $event"
   />
-  <MunicipalFormDialog
+  <FormDialog
     v-if="editing && municipality"
     ref="editor"
     :title="editing === 'new' ? 'Registrar POA municipal' : 'Editar POA municipal'"
@@ -60,5 +60,5 @@ function saved(poa: MunicipalPoa) {
       @dirty="dirty = $event"
       @busy="busy = $event"
     />
-  </MunicipalFormDialog>
+  </FormDialog>
 </template>

@@ -16,7 +16,11 @@ const props = defineProps<{
   initialProvinces?: Province[]
   initialMunicipalities?: Municipality[]
   errors: Record<string, string[]>
+  historyWarnings: { province_ids: string; municipality_ids: string }
 }>()
+const retainedMainProvinceId = computed(() =>
+  props.mainProvince?.active === false ? props.mainProvince.id : coverage.value.mainProvinceId,
+)
 const provinceLookup = useTerritoryCatalog(
   () => 'provinces',
   () => true,
@@ -140,18 +144,25 @@ watch(
         <option value="">Sin provincia principal</option>
         <option
           v-if="
-            coverage.mainProvinceId !== null &&
-            !provinceLookup.items.value.some((item) => item.id === coverage.mainProvinceId)
+            retainedMainProvinceId !== null &&
+            !provinceLookup.items.value.some((item) => item.id === retainedMainProvinceId)
           "
-          :value="coverage.mainProvinceId"
+          :value="retainedMainProvinceId"
         >
-          {{ mainProvince?.name ?? 'Provincia #' + coverage.mainProvinceId
+          {{ mainProvince?.name ?? 'Provincia #' + retainedMainProvinceId
           }}{{ mainProvince?.active === false ? ' (inactiva)' : '' }}
         </option>
         <option v-for="item in provinceLookup.items.value" :key="item.id" :value="item.id">
           {{ item.name }}
         </option>
       </select>
+      <span
+        v-if="mainProvince?.active === false && coverage.mainProvinceId === mainProvince.id"
+        class="block text-sm text-muted-foreground"
+      >
+        Puedes conservar la provincia principal histórica. Si la cambias, selecciona una activa o
+        déjala sin asignar.
+      </span>
       <span v-if="errors.main_province_id?.length" class="block text-destructive">{{
         errors.main_province_id[0]
       }}</span>
@@ -159,6 +170,13 @@ watch(
     <div class="grid min-w-0 gap-4 lg:grid-cols-2">
       <fieldset class="min-w-0 space-y-3 rounded-lg border border-border p-4">
         <legend class="px-1 text-sm font-semibold text-mono">Provincias beneficiadas</legend>
+        <p
+          v-if="historyWarnings.province_ids && !provinceErrors.length"
+          role="status"
+          class="text-sm text-destructive"
+        >
+          {{ historyWarnings.province_ids }}
+        </p>
         <div
           v-if="coverage.provinceIds.length"
           class="flex flex-wrap gap-2"
@@ -243,6 +261,13 @@ watch(
 
       <fieldset class="min-w-0 space-y-3 rounded-lg border border-border p-4">
         <legend class="px-1 text-sm font-semibold text-mono">Municipios beneficiados</legend>
+        <p
+          v-if="historyWarnings.municipality_ids && !municipalityErrors.length"
+          role="status"
+          class="text-sm text-destructive"
+        >
+          {{ historyWarnings.municipality_ids }}
+        </p>
         <div
           v-if="selectedMunicipalities.length"
           class="flex flex-wrap gap-2"

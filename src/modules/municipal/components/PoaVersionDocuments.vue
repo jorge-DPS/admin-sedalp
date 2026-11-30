@@ -9,7 +9,7 @@ import { fileSize, municipalDate } from '../utils/municipal.format'
 import type { MunicipalPoaVersion, PoaVersionDocument } from '../types/poa.types'
 import TerritoryPagination from '@/modules/territory/components/TerritoryPagination.vue'
 import MunicipalFeedback from './MunicipalFeedback.vue'
-import MunicipalFormDialog from './MunicipalFormDialog.vue'
+import FormDialog from '@/components/ui/FormDialog.vue'
 import PoaUploadForm from './PoaUploadForm.vue'
 import PoaDocumentDetail from './PoaDocumentDetail.vue'
 const props = defineProps<{
@@ -33,7 +33,7 @@ const uploadOpen = ref(false),
   uploadBusy = ref(false),
   uploadDirty = ref(false)
 const selectedDocument = ref<number | null>(null)
-const uploadPanel = ref<InstanceType<typeof MunicipalFormDialog>>()
+const uploadPanel = ref<InstanceType<typeof FormDialog>>()
 const uploadForm = ref<InstanceType<typeof PoaUploadForm>>()
 const publication = usePoaVersionActions(props.municipalityId, props.poaId, () => props.writable)
 const busy = computed(() => publication.busy.value || uploadBusy.value)
@@ -305,7 +305,7 @@ async function publish() {
       </div>
     </footer>
   </section>
-  <MunicipalFormDialog
+  <FormDialog
     v-if="uploadOpen"
     ref="uploadPanel"
     title="Adjuntar PDF"
@@ -326,8 +326,8 @@ async function publish() {
       @dirty="uploadDirty = $event"
       @saved="uploaded"
       @close="uploadPanel?.requestClose()"
-  /></MunicipalFormDialog>
-  <MunicipalFormDialog
+  /></FormDialog>
+  <FormDialog
     v-if="selectedDocument"
     title="Detalle del documento PDF"
     :description="'POA ' + fiscalYear + ' · Versión ' + version.version_number"
@@ -340,5 +340,5 @@ async function publish() {
       :document-id="selectedDocument"
       :fiscal-year="fiscalYear"
       @close="selectedDocument = null"
-  /></MunicipalFormDialog>
+  /></FormDialog>
 </template>
