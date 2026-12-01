@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { mapsApi } from '../api/maps.api'
 import { layersApi } from '../api/layers.api'
@@ -19,7 +19,7 @@ const category = ref<MapCategory>('other')
 const regionId = ref('')
 const regions = ref<MapRegion[]>([])
 const file = ref<File | null>(null)
-const preview = ref<MapCollection | null>(null)
+const preview = shallowRef<MapCollection | null>(null)
 const busy = ref(false)
 watch(busy, (value) => emit('busyChange', value), { flush: 'sync' })
 const error = ref('')
@@ -115,11 +115,10 @@ async function save(): Promise<void> {
 <template>
   <section class="px-5 pt-5 sm:px-6">
     <p class="max-w-3xl text-sm leading-6 text-muted-foreground">
-      Sube un GeoJSON en WGS84 o un ZIP con una sola capa Shapefile: .shp, .shx, .dbf y .prj;
-      incluye .cpg si existe. Todos deben tener el mismo nombre. Máximo 10 MB. No incluyas archivos
-      .gpkg.
+      Admite GeoJSON en WGS84 o un ZIP con una sola capa Shapefile. Incluye los archivos .shp, .shx,
+      .dbf y .prj con el mismo nombre, y .cpg si existe. Máximo 10.240 KB.
     </p>
-    <p class="mt-3 text-xs font-medium text-muted-foreground">
+    <p class="mt-2 text-sm text-muted-foreground">
       Guardar un archivo no lo publica. Revisa la capa y utiliza «Publicar versión» cuando esté
       lista.
     </p>
@@ -209,13 +208,14 @@ async function save(): Promise<void> {
           Se creará una nueva versión para revisión. La versión publicada seguirá visible hasta que
           publiques este nuevo archivo.
         </p>
-        <label class="flex flex-col gap-2 text-sm"
-          >Archivo cartográfico · ZIP o GeoJSON
+        <label
+          class="flex min-w-0 flex-col gap-2 rounded-lg border border-dashed border-input p-4 text-sm font-medium"
+          >Archivo cartográfico
           <input
             type="file"
             :autofocus="!!layer"
             accept=".zip,.geojson,.json"
-            class="w-full cursor-pointer rounded-xl border border-dashed border-primary/30 bg-primary/5 p-5 text-sm file:mr-4 file:cursor-pointer file:rounded-lg file:border-0 file:bg-background file:px-4 file:py-2 file:font-medium file:text-primary"
+            class="w-full max-w-full text-sm file:me-3 file:cursor-pointer file:rounded-md file:border file:border-input file:bg-background file:px-3 file:py-2 file:font-medium file:text-foreground"
             @change="chooseFile"
           />
         </label>

@@ -12,6 +12,12 @@ const palette = [
   '#899251', // 7. Yungas (Verde Territorial Oficial)
 ]
 
-export function regionColor(regionId: number): string {
-  return palette[regionId - 1] ?? `hsl(${(regionId * 137.508) % 360} 65% 40%)`
+export function mapColor(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length === 7 && /^#[0-9a-f]{6}$/i.test(value)
+    ? value
+    : undefined
+}
+
+export function regionColor(regionId: number, color?: unknown): string {
+  return mapColor(color) ?? palette[regionId - 1] ?? `hsl(${(regionId * 137.508) % 360} 65% 40%)`
 }

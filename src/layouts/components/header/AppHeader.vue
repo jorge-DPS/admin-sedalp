@@ -1,3 +1,27 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+
+const trigger = useTemplateRef<HTMLButtonElement>('sidebarTrigger')
+const menuOpen = ref(false)
+
+function syncDrawer(event: Event): void {
+  if (!(event.target instanceof HTMLElement) || event.target.id !== 'sidebar') return
+  menuOpen.value = event.type === 'shown'
+  if (!menuOpen.value && trigger.value?.getClientRects().length) {
+    trigger.value.focus({ preventScroll: true })
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('shown', syncDrawer)
+  document.addEventListener('hidden', syncDrawer)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('shown', syncDrawer)
+  document.removeEventListener('hidden', syncDrawer)
+})
+</script>
+
 <template>
   <header
     class="flex lg:hidden items-center fixed z-10 top-0 inset-s-0 inset-e-0 shrink-0 bg-azul-negro border-b border-white/10 text-white h-(--header-height)"
@@ -17,10 +41,14 @@
       </RouterLink>
       <button
         class="kt-btn kt-btn-icon kt-btn-ghost text-crema hover:bg-white/10 -me-2"
+        type="button"
         data-kt-drawer-toggle="#sidebar"
+        ref="sidebarTrigger"
+        aria-controls="sidebar"
+        :aria-expanded="menuOpen"
         aria-label="Abrir menú"
       >
-        <i class="ki-filled ki-menu text-xl"></i>
+        <i class="ki-filled ki-menu text-xl" aria-hidden="true" />
       </button>
     </div>
     <!-- End of Container -->

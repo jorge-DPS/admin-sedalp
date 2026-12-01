@@ -1,8 +1,29 @@
 # Mapeo técnico del proyecto SEDALP
 
-> **Versión vigente:** 1 de septiembre de 2026. Esta sección describe el estado actual del frontend después de establecer TypeScript gradual, cerrar el contrato de autenticación y conectar usuarios, roles/permisos y noticias con las API reales de Laravel. La auditoría anterior se conserva al final como referencia histórica.
+> La sección de cartografía corresponde a la rama feat/admin-cartografia-territorial. Las secciones de arquitectura y auditoría conservan el contexto histórico de esta SPA.
 
-## 0. Estado vigente
+## Cartografía administrativa
+
+La navegación agrupa **Inicio** en General, **Territorio, Cartografía e Inversiones** en Gestión territorial, **Noticias** en Comunicación y **Usuarios y Roles y permisos** en Administración. POA y autoridades siguen dentro del espacio de trabajo municipal. Las opciones visibles y las rutas cartográficas aplican las mismas reglas de permisos.
+
+| Ruta | Vista | Acceso |
+| --- | --- | --- |
+| `/mapas` | `maps.index` · Visor territorial | `regions.view`, o `maps.view` y consulta provincial o municipal |
+| `/mapas/delimitaciones` | `maps.boundaries` · Delimitaciones | `maps.view` y permiso de consulta de al menos un nivel |
+| `/mapas/delimitaciones/importar` | `maps.boundaries.import` · Importar delimitaciones | permiso de actualizar el nivel y `maps.create` para la primera versión o `maps.update` cuando ya existe capa |
+| `/mapas/capas` | `maps.layers` · Capas temáticas y límites heredados | `maps.view` |
+
+Los módulos cartográficos residen en `src/modules/maps`. `TerritorialBoundariesView.vue` reutiliza una vista para los tres niveles, con carga cancelable de catálogos, geometría e historial. `MapManagementView.vue` consulta la geometría administrativa vigente y conserva la consulta regional heredada. `MapPreview.vue` se comparte entre gestor, visor y formularios. Leaflet identifica las geometrías por el ID de catálogo y, en la revisión de importación, por la posición 1-based devuelta por Laravel.
+
+- `boundaries.api.ts` reutiliza Axios y los catálogos territoriales. Consulta GET /admin/map-layers, GET /admin/territorial-boundaries/{level}/{id} y PATCH /admin/{regions|provinces|municipalities}/{id}. El listado de capas recorre la paginación hasta encontrar el nivel. Las capas con `kind=boundary` y `boundary_level` forman parte del gestor de delimitaciones. Los límites regionales heredados siguen disponibles en Capas temáticas.
+- `BoundaryImportView.vue` separa configuración, archivo, revisión y confirmación. POST /admin/territorial-boundaries/preview recibe multipart con archivo, nivel, modalidad, territorio individual y opciones de correspondencia. `BoundaryImportReview.vue` presenta entidades y geometrías válidas, atributos, candidatos y observaciones. POST /admin/territorial-boundaries/import solo recibe el mismo archivo y el token de la última revisión. Archivo y token viven en memoria. Cualquier cambio en los datos de revisión invalida la aprobación y Laravel controla la caducidad de 20 minutos.
+- `layers.api.ts` y `MapPublicationModal.vue` consumen GET /admin/map-layers/{id}/geojson, GET /admin/map-layers/{id}/versions y PUT/DELETE /admin/map-layers/{id}/publication. El gestor compara `version_id` con la versión administrativa y envía los identificadores de las versiones actual y publicada. Solo `maps.publish` habilita la publicación o el retiro. Un 409 actualiza la capa y exige una nueva revisión.
+- `BoundaryColorDialog.vue` presenta una paleta y una vista previa hexadecimal. El PATCH requiere `regions.update`, `provinces.update` o `municipalities.update` según el nivel. El color pertenece al catálogo, puede reflejarse en las consultas públicas y no genera una versión geométrica.
+- El importador usa selectores de catálogo existentes para archivos individuales y un espacio de trabajo adaptable para revisar hasta 87 municipios. Las incidencias bloqueantes se distinguen por texto de las advertencias territoriales. Cajuata y Copacabana se muestran según el catálogo servido por Laravel.
+
+Se verificaron en Edge con Laravel 13, PostgreSQL desechable con PostGIS y GDAL 3.9.2 los tres ZIP reales y su confirmación como borradores (7 regiones, 20 provincias y 87 municipios), la asociación manual individual, el cambio de color, el historial, la publicación y el retiro explícitos, y el rechazo de un ZIP inválido. La advertencia municipal identificó Yungas en el archivo y Valles Interandinos Sur en el catálogo para Cajuata. Playwright también comprobó los cuatro tamaños de pantalla, el cierre y retorno del foco del drawer, la navegación de módulos existentes, permisos parciales, la recuperación ante HTTP 409 en importación y publicación, un conflicto de códigos, la creación de una capa de carreteras y el acceso a un límite regional heredado con regions.view. La respuesta tardía, los candidatos ambiguos y el vencimiento local se verificaron con respuestas de prueba basadas en el contrato REST.
+
+## 0. Base de arquitectura y autenticación
 
 ### Arquitectura y convenciones
 

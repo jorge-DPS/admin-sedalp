@@ -26,7 +26,9 @@ function fitVisible(): void {
     const layer = layers.get(id)
     if (layer?.getBounds().isValid()) bounds.extend(layer.getBounds())
   }
-  if (bounds.isValid()) map?.fitBounds(bounds, { padding: [36, 36], maxZoom: 12, animate: false })
+  if (!map || !bounds.isValid()) return
+  map.fitBounds(bounds, { padding: [36, 36], maxZoom: 12, animate: false })
+  fitted = true
 }
 
 function focusRegion(id: number): void {
@@ -41,15 +43,12 @@ function syncVisibility(): void {
     if (visible.has(id)) {
       if (!map.hasLayer(layer)) layer.addTo(map)
     } else layer.remove()
-    layer.setStyle({
-      weight: props.selectedId === id ? 3 : 2,
-      fillOpacity: props.selectedId === id ? 0.26 : 0.16,
-    })
   }
-  if (!fitted && visible.size > 0) {
-    fitVisible()
-    fitted = true
-  }
+  if (!fitted) fitVisible()
+}
+
+function selectionStyle(selected: boolean): L.PathOptions {
+  return { weight: selected ? 4 : 2, fillOpacity: selected ? 0.36 : 0.16 }
 }
 
 function renderBoundaries(): void {
@@ -59,14 +58,14 @@ function renderBoundaries(): void {
   mapError.value = ''
   for (const boundary of props.boundaries) {
     const id = boundary.properties.region_id
+    const color = regionColor(id, boundary.properties.color)
     try {
       const layer = L.geoJSON(boundary, {
         style: {
           className: 'region-polygon',
-          color: regionColor(id),
-          fillColor: regionColor(id),
-          weight: 2,
-          fillOpacity: 0.16,
+          color,
+          fillColor: color,
+          ...selectionStyle(props.selectedId === id),
         },
         onEachFeature(_feature, featureLayer) {
           const label = document.createElement('span')
@@ -111,7 +110,14 @@ onMounted(() => {
   observer.observe(container.value)
 })
 watch(() => props.boundaries, renderBoundaries)
-watch(() => [props.visibleIds, props.selectedId], syncVisibility)
+watch(() => props.visibleIds, syncVisibility)
+watch(
+  () => props.selectedId,
+  (selected, previous) => {
+    if (previous !== undefined) layers.get(previous)?.setStyle(selectionStyle(false))
+    if (selected !== undefined) layers.get(selected)?.setStyle(selectionStyle(true))
+  },
+)
 onBeforeUnmount(() => {
   observer?.disconnect()
   map?.remove()

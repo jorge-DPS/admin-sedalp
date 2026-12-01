@@ -6,9 +6,9 @@ import type { MapCategory, MapLayer } from '../types/layers.types'
 import { getApiError } from '@/shared/api/errors'
 
 const props = defineProps<{ layer: MapLayer; withdraw: boolean }>()
-const emit = defineEmits<{ saved: [layer: MapLayer]; cancel: [] }>()
+const emit = defineEmits<{ saved: [layer: MapLayer]; cancel: []; conflict: [message: string] }>()
 const dialog = ref<HTMLDialogElement>()
-const category = ref<MapCategory>(props.layer.category)
+const category = ref<MapCategory>(props.layer.boundary_level ? 'boundaries' : props.layer.category)
 const busy = ref(false)
 const error = ref('')
 let opener: HTMLElement | null = null
@@ -25,6 +25,10 @@ async function submit(): Promise<void> {
     emit('saved', await layersApi.publication(props.layer, props.withdraw, category.value))
   } catch (failure) {
     const result = getApiError(failure)
+    if (result.status === 409) {
+      emit('conflict', 'La capa cambió. Revisa las versiones vigentes antes de volver a confirmar.')
+      return
+    }
     error.value = Object.values(result.errors).flat().join(' ') || result.message
   } finally {
     busy.value = false

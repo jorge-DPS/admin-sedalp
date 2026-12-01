@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import MapsPageHeader from '../components/MapsPageHeader.vue'
 import MapPublicationModal from '../components/MapPublicationModal.vue'
 import MapPublicationBadge from '../components/MapPublicationBadge.vue'
@@ -7,19 +7,25 @@ import { mapCategories } from '../types/layers.types'
 import MapPreview from '../components/MapPreview.vue'
 import MapLayerUploadModal from '../components/MapLayerUploadModal.vue'
 import { layersApi } from '../api/layers.api'
+import { canViewTerritorialMap } from '../permissions'
 import type { MapCollection, MapLayer, MapVersion } from '../types/layers.types'
 import { useAuthStore } from '@/stores/auth'
 import { getApiError } from '@/shared/api/errors'
 
 const auth = useAuthStore()
-const layers = ref<MapLayer[]>([])
+const inventory = shallowRef<MapLayer[]>([])
+const pageSize = 15
 const selected = ref<MapLayer>()
 const geometry = shallowRef<MapCollection>()
 const versions = ref<MapVersion[]>([])
 const search = ref('')
 const page = ref(1)
-const lastPage = ref(1)
-const total = ref(0)
+const appliedSearch = ref('')
+const total = computed(() => inventory.value.length)
+const lastPage = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
+const layers = computed(() =>
+  inventory.value.slice((page.value - 1) * pageSize, page.value * pageSize),
+)
 const loading = ref(false)
 const loadingMap = ref(false)
 const error = ref('')
@@ -38,12 +44,21 @@ async function load(targetPage = 1): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const result = await layersApi.list(search.value.trim(), targetPage, request.signal)
+    const filter = search.value.trim()
+    const rows: MapLayer[] = []
+    let backendPage = 1
+    let backendLast = 1
+    do {
+      const result = await layersApi.list(filter, backendPage, request.signal, 100)
+      rows.push(
+        ...result.data.filter((layer) => layer.kind !== 'boundary' || !layer.boundary_level),
+      )
+      backendLast = result.meta.last_page
+    } while (++backendPage <= backendLast && !request.signal.aborted)
     if (request.signal.aborted) return
-    layers.value = result.data
-    total.value = result.meta.total
-    page.value = result.meta.current_page
-    lastPage.value = result.meta.last_page
+    inventory.value = rows
+    appliedSearch.value = filter
+    page.value = Math.min(targetPage, lastPage.value)
   } catch (failure) {
     if (!request.signal.aborted) error.value = getApiError(failure).message
   } finally {
@@ -102,9 +117,16 @@ async function saved(layer: MapLayer): Promise<void> {
   success.value = 'Archivo guardado para revisión. La publicación no cambió.'
   await Promise.all([load(), select(layer)])
 }
-async function closePublication(): Promise<void> {
+function closePublication(): void {
   publication.value = null
-  if (selected.value) await Promise.all([load(page.value), select(selected.value)])
+}
+async function publicationConflict(message: string): Promise<void> {
+  const target = selected.value
+  publication.value = null
+  success.value = ''
+  if (!target) return
+  await Promise.all([load(page.value), select(target)])
+  if (selected.value?.id === target.id) detailError.value = detailError.value || message
 }
 async function publicationSaved(layer: MapLayer): Promise<void> {
   success.value = layer.published_version
@@ -124,12 +146,12 @@ onBeforeUnmount(() => {
 
 <template>
   <MapsPageHeader
-    title="Gestión de capas"
-    description="Administra límites regionales, carreteras, rutas y puntos. Carga archivos y conserva el historial de cada actualización."
+    title="Capas temáticas"
+    description="Administra carreteras, rutas, ríos, teleféricos y otras capas. Aquí también se conservan los límites regionales heredados."
   >
     <template #actions>
       <RouterLink
-        v-if="auth.hasPermission('regions.view')"
+        v-if="canViewTerritorialMap(auth.hasPermission)"
         :to="{ name: 'maps.index' }"
         class="kt-btn kt-btn-outline"
       >
@@ -158,7 +180,7 @@ onBeforeUnmount(() => {
         v-if="selected?.kind === 'boundary' && auth.hasPermission('regions.view')"
         :to="{ name: 'maps.index' }"
         class="font-medium text-primary hover:underline"
-        >Ver en el visor →</RouterLink
+        >Ver en el visor</RouterLink
       >
     </div>
     <MapPublicationModal
@@ -167,6 +189,7 @@ onBeforeUnmount(() => {
       :withdraw="publication === 'withdraw'"
       @cancel="closePublication"
       @saved="publicationSaved"
+      @conflict="publicationConflict"
     />
     <MapLayerUploadModal
       v-if="editing"
@@ -185,7 +208,7 @@ onBeforeUnmount(() => {
           <h2 class="text-base font-semibold text-foreground">Biblioteca de capas</h2>
           <p class="mt-1 text-xs text-muted-foreground">
             {{ total }} {{ total === 1 ? 'capa registrada' : 'capas registradas'
-            }}{{ search ? ' en esta búsqueda' : '' }}
+            }}{{ appliedSearch ? ' en esta búsqueda' : '' }}
           </p>
         </div>
         <form class="flex w-full gap-2 sm:w-auto" @submit.prevent="load()">
@@ -224,9 +247,9 @@ onBeforeUnmount(() => {
           </p>
           <p v-else-if="!layers.length" class="px-5 py-6 text-sm leading-6 text-muted-foreground">
             {{
-              search
+              appliedSearch
                 ? 'No hay capas que coincidan con tu búsqueda.'
-                : 'Todavía no hay archivos en la biblioteca. Los límites importados anteriormente están disponibles en el Visor general.'
+                : 'Todavía no hay capas en la biblioteca.'
             }}
           </p>
           <ul class="max-h-72 overflow-y-auto px-3 pb-3 lg:max-h-[660px]">
@@ -275,7 +298,7 @@ onBeforeUnmount(() => {
             <button
               class="kt-btn kt-btn-sm kt-btn-outline"
               :disabled="page <= 1 || loading"
-              @click="load(page - 1)"
+              @click="page--"
             >
               Anterior
             </button>
@@ -283,7 +306,7 @@ onBeforeUnmount(() => {
             <button
               class="kt-btn kt-btn-sm kt-btn-outline"
               :disabled="page >= lastPage || loading"
-              @click="load(page + 1)"
+              @click="page++"
             >
               Siguiente
             </button>

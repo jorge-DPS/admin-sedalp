@@ -3,6 +3,7 @@ export interface TerritorialCatalog {
   name: string
   code: string | null
   active: boolean
+  color?: string | null
   municipalities_count?: number
   created_at: string | null
   updated_at: string | null
@@ -19,6 +20,7 @@ export interface Municipality {
   name: string
   official_code: string | null
   active: boolean
+  color?: string | null
   region?: Region | null
   province?: Province | null
   created_at: string | null

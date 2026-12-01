@@ -12,9 +12,18 @@ Aplicación SPA construida con Vue 3, Vite y Metronic 9 Tailwind.
 ```sh
 npm install
 npm run dev
+npm run type-check
 npm run build
 npm run preview
 ```
+
+## Cartografía administrativa
+
+Configura `VITE_API_URL` con la URL base de una instancia Laravel autorizada, incluido el sufijo `/api`. Para cargar Shapefile, la instancia necesita PostgreSQL con PostGIS, PHP con ZipArchive y GDAL según el README del backend.
+
+En Cartografía, abre **Visor territorial** para explorar geometrías, **Delimitaciones** para administrar versiones o **Capas temáticas** para administrar carreteras, ríos y límites regionales heredados. Desde **Delimitaciones → Importar** puedes cargar un archivo completo o individual, resolver correspondencias y guardar una versión para revisión. La publicación se confirma por separado en **Delimitaciones**.
+
+Los detalles del flujo, los permisos y los contratos REST están en el [mapeo técnico](MAPEO_PROYECTO%20VUEJS3.md#cartografía-administrativa).
 
 ## Estructura del proyecto
 

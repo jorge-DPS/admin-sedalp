@@ -2,10 +2,20 @@ import { createRouter, createWebHistory } from 'vue-router'
 
 import DefaultLayout from '@/layouts/DefaultLayout.vue'
 import { investmentCatalogPages } from '@/modules/investment/navigation'
+import {
+  canImportBoundaries,
+  canViewBoundaries,
+  canViewTerritorialMap,
+} from '@/modules/maps/permissions'
 
 import pinia from '@/stores'
 import { useAuthStore } from '@/stores/auth'
 import { reinitializeMetronic } from '@/utils/metronic'
+
+function cartographyAccess(allowed: (has: (permission: string) => boolean) => boolean) {
+  const auth = useAuthStore(pinia)
+  return allowed(auth.hasPermission) || { name: 'dashboard', query: { forbidden: '1' } }
+}
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -102,19 +112,39 @@ const router = createRouter({
           name: 'maps.layers',
           component: () => import('@/modules/maps/views/MapLayersView.vue'),
           meta: {
-            title: 'Gestión de capas',
-            breadcrumbs: ['Cartografía', 'Gestión de capas'],
+            title: 'Capas temáticas',
+            breadcrumbs: ['Cartografía', 'Capas temáticas'],
             permission: 'maps.view',
+          },
+        },
+        {
+          path: 'mapas/delimitaciones',
+          name: 'maps.boundaries',
+          component: () => import('@/modules/maps/views/TerritorialBoundariesView.vue'),
+          beforeEnter: () => cartographyAccess(canViewBoundaries),
+          meta: {
+            title: 'Delimitaciones',
+            breadcrumbs: ['Cartografía', 'Delimitaciones'],
+          },
+        },
+        {
+          path: 'mapas/delimitaciones/importar',
+          name: 'maps.boundaries.import',
+          component: () => import('@/modules/maps/views/BoundaryImportView.vue'),
+          beforeEnter: () => cartographyAccess(canImportBoundaries),
+          meta: {
+            title: 'Importar delimitaciones',
+            breadcrumbs: ['Cartografía', 'Delimitaciones', 'Importar'],
           },
         },
         {
           path: 'mapas',
           name: 'maps.index',
           component: () => import('@/modules/maps/views/MapManagementView.vue'),
+          beforeEnter: () => cartographyAccess(canViewTerritorialMap),
           meta: {
-            title: 'Visor general',
-            breadcrumbs: ['Cartografía', 'Visor general'],
-            permission: 'regions.view',
+            title: 'Visor territorial',
+            breadcrumbs: ['Cartografía', 'Visor territorial'],
           },
         },
         {

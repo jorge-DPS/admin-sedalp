@@ -3,10 +3,10 @@ import type { DataResponse, PaginatedResponse } from '@/shared/api/types'
 import type { MapCategory, MapCollection, MapLayer, MapVersion } from '../types/layers.types'
 
 export const layersApi = {
-  async list(search = '', page = 1, signal?: AbortSignal) {
+  async list(search = '', page = 1, signal?: AbortSignal, perPage?: number) {
     return (
       await api.get<PaginatedResponse<MapLayer>>('/admin/map-layers', {
-        params: { search, page },
+        params: { search, page, per_page: perPage },
         signal,
       })
     ).data

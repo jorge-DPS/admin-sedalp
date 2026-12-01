@@ -1,4 +1,5 @@
 import type { FeatureCollection, Geometry } from 'geojson'
+import type { BoundaryLevel } from './boundaries.types'
 import type { MapRegion } from './maps.types'
 
 export interface LayerSummary {
@@ -24,6 +25,7 @@ export interface MapLayer {
   name: string
   description: string | null
   kind: 'boundary' | 'overlay'
+  boundary_level?: BoundaryLevel | null
   region_id: number | null
   region: Pick<MapRegion, 'id' | 'name'> | null
   category: MapCategory

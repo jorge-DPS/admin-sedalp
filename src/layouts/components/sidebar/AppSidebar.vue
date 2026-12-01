@@ -1,14 +1,14 @@
-<script setup>
+<script setup lang="ts">
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 
 import { useAuthStore } from '@/stores/auth'
+import { canImportBoundaries, canViewTerritorialMap } from '@/modules/maps/permissions'
 import CartographyNavigation from './CartographyNavigation.vue'
 import InvestmentNavigation from './InvestmentNavigation.vue'
 import TerritoryNavigation from './TerritoryNavigation.vue'
 
-const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const { currentUser, isLoggingOut: loggingOut, roles } = storeToRefs(authStore)
@@ -17,11 +17,35 @@ const userName = computed(() => currentUser.value?.displayName ?? 'Usuario')
 const userEmail = computed(() => currentUser.value?.email ?? '')
 const userAvatar = computed(() => currentUser.value?.avatarUrl ?? '/media/avatars/blank.png')
 const primaryRole = computed(() => roles.value[0] ?? 'Cuenta')
-const canViewUsers = computed(() => authStore.hasPermission('users.view'))
-const canViewRoles = computed(() => authStore.hasPermission('roles.view'))
-const canViewNews = computed(() => authStore.hasPermission('news.view'))
-const canViewAdministration = computed(() => canViewUsers.value || canViewRoles.value)
-
+const navigationLinkClass =
+  'group flex min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-foreground hover:bg-secondary aria-[current=page]:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobre'
+const administrativeSections = computed(() =>
+  [
+    {
+      title: 'Comunicación',
+      links: [
+        { name: 'news.index', title: 'Noticias', icon: 'ki-notepad-edit', permission: 'news.view' },
+      ],
+    },
+    {
+      title: 'Administración',
+      links: [
+        { name: 'users.index', title: 'Usuarios', icon: 'ki-people', permission: 'users.view' },
+        {
+          name: 'roles.index',
+          title: 'Roles y permisos',
+          icon: 'ki-security-user',
+          permission: 'roles.view',
+        },
+      ],
+    },
+  ]
+    .map((section) => ({
+      ...section,
+      links: section.links.filter(({ permission }) => authStore.hasPermission(permission)),
+    }))
+    .filter((section) => section.links.length),
+)
 const handleLogout = async () => {
   if (loggingOut.value) {
     return
@@ -33,16 +57,6 @@ const handleLogout = async () => {
     name: 'login',
   })
 }
-
-const isPublicProfileActive = computed(() => route.path.startsWith('/public-profile'))
-
-const isProfilesActive = computed(() => route.path.startsWith('/public-profile/profiles'))
-
-const isAdministrationActive = computed(() => ['users.index', 'roles.index'].includes(route.name))
-
-const isCommunicationActive = computed(() => route.name === 'news.index')
-
-const isMyAccountActive = computed(() => route.path.startsWith('/account'))
 </script>
 
 <template>
@@ -51,7 +65,17 @@ const isMyAccountActive = computed(() => route.path.startsWith('/account'))
     data-kt-drawer="true"
     data-kt-drawer-class="kt-drawer kt-drawer-start"
     id="sidebar"
+    aria-label="Menú de navegación"
   >
+    <button
+      type="button"
+      class="kt-btn kt-btn-icon kt-btn-ghost absolute end-2 top-2 size-9 text-foreground hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobre lg:hidden"
+      aria-label="Cerrar menú"
+      data-kt-drawer-focus
+      data-kt-drawer-hide
+    >
+      <i class="ki-filled ki-cross" aria-hidden="true" />
+    </button>
     <!-- Sidebar Header -->
     <div
       class="flex shrink-0 flex-col items-center justify-center border-b border-white/10 px-4 py-6 bg-gradient-to-b from-white/[0.04] to-transparent"
@@ -64,7 +88,7 @@ const isMyAccountActive = computed(() => route.path.startsWith('/account'))
       >
         <!-- Logotipo Oficial sin márgenes, tamaño institucional prominente -->
         <img
-          class="w-52 h-auto max-w-[225px] object-contain drop-shadow-md transition-transform duration-200 hover:scale-[1.03]"
+          class="w-52 h-auto max-w-[225px] object-contain drop-shadow-md transition-transform duration-200 motion-safe:hover:scale-[1.03] motion-reduce:transition-none"
           src="/media/branding/logo_la_paz_sin_margenes.png"
           alt="Gobernación de La Paz"
         />
@@ -73,11 +97,7 @@ const isMyAccountActive = computed(() => route.path.startsWith('/account'))
         <div class="mt-4 flex flex-col items-center">
           <div class="flex items-center gap-2.5">
             <span class="h-px w-6 bg-cobre/80"></span>
-            <span
-              class="text-base font-bold tracking-[0.25em] text-[#F8F7F2]"
-            >
-              SEDALP
-            </span>
+            <span class="text-base font-bold tracking-[0.25em] text-[#F8F7F2]"> SEDALP </span>
             <span class="h-px w-6 bg-cobre/80"></span>
           </div>
           <span class="mt-1 text-[10px] font-semibold uppercase tracking-[0.22em] text-[#C5A760]">
@@ -87,408 +107,79 @@ const isMyAccountActive = computed(() => route.path.startsWith('/account'))
       </RouterLink>
     </div>
     <!-- End of Sidebar Header -->
-    <!-- Sidebar menu -->
-    <div class="my-5 flex min-h-0 flex-1 items-stretch justify-center" id="sidebar_menu">
-      <div
-        class="kt-scrollable-y-auto min-h-0 w-full"
+    <nav
+      id="sidebar_menu"
+      class="kt-scrollable-y-auto my-4 min-h-0 flex-1 space-y-4 overscroll-contain px-3.5 py-1"
+      aria-label="Navegación principal"
+    >
+      <section>
+        <h2
+          class="mb-1 px-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
+        >
+          General
+        </h2>
+        <RouterLink
+          :to="{ name: 'dashboard' }"
+          data-kt-drawer-dismiss="true"
+          :class="navigationLinkClass"
+        >
+          <i
+            class="ki-filled ki-home-3 text-lg text-muted-foreground group-aria-[current=page]:text-cobre"
+            aria-hidden="true"
+          />
+          Inicio
+        </RouterLink>
+      </section>
+
+      <section
+        v-if="
+          authStore.hasPermission('municipalities.view') ||
+          canViewTerritorialMap(authStore.hasPermission) ||
+          canImportBoundaries(authStore.hasPermission) ||
+          authStore.hasAnyPermission(
+            'maps.view',
+            'investment.projects.view',
+            'investment.sources.view',
+            'investment.catalogs.view',
+          )
+        "
       >
-        <!-- Primary Menu -->
-        <div class="mb-5">
-          <h3 class="text-sm text-muted-foreground uppercase ps-5 inline-block mb-3">Menu</h3>
-          <div
-            class="kt-menu flex flex-col w-full gap-1.5 px-3.5"
-            data-kt-menu="true"
-            data-kt-menu-accordion-expand-all="false"
-            id="sidebar_primary_menu"
-          >
-            <div class="kt-menu-item" :class="{ active: route.name === 'dashboard' }">
-              <RouterLink
-                :to="{ name: 'dashboard' }"
-                class="kt-menu-link gap-2.5 py-2 px-2.5 kt-menu-item-active:bg-secondary kt-menu-link-hover:bg-secondary"
-              >
-                <span
-                  class="kt-menu-icon items-start text-muted-foreground text-lg kt-menu-item-active:text-mono kt-menu-link-hover:text-mono"
-                >
-                  <i class="ki-filled ki-home-3"></i>
-                </span>
+        <h2
+          class="mb-1 px-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
+        >
+          Gestión territorial
+        </h2>
+        <ul class="space-y-1">
+          <TerritoryNavigation />
+          <CartographyNavigation />
+          <InvestmentNavigation />
+        </ul>
+      </section>
 
-                <span
-                  class="kt-menu-title text-sm text-foreground kt-menu-item-active:font-medium kt-menu-item-active:text-mono kt-menu-link-hover:text-mono"
-                >
-                  Dashboard
-                </span>
-              </RouterLink>
-            </div>
-
-            <TerritoryNavigation />
-            <CartographyNavigation />
-            <InvestmentNavigation />
-
-            <!-- Administration -->
-            <div
-              v-if="canViewAdministration"
-              class="kt-menu-item"
-              :class="{
-                here: isAdministrationActive,
-                show: isAdministrationActive,
-              }"
-              data-kt-menu-item-toggle="accordion"
-              data-kt-menu-item-trigger="click"
+      <section v-for="section in administrativeSections" :key="section.title">
+        <h2
+          class="mb-1 px-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
+        >
+          {{ section.title }}
+        </h2>
+        <ul class="space-y-1">
+          <li v-for="item in section.links" :key="item.name">
+            <RouterLink
+              :to="{ name: item.name }"
+              data-kt-drawer-dismiss="true"
+              :class="navigationLinkClass"
             >
-              <button type="button" aria-label="Administración"
-                class="kt-menu-link w-full gap-2.5 py-2 px-2.5 kt-menu-item-here:bg-secondary kt-menu-item-show:bg-secondary kt-menu-link-hover:bg-secondary"
-              >
-                <span
-                  class="kt-menu-icon items-start text-muted-foreground text-lg kt-menu-item-here:text-mono kt-menu-item-show:text-mono kt-menu-link-hover:text-mono"
-                >
-                  <i class="ki-filled ki-setting-2"></i>
-                </span>
-                <span
-                  class="kt-menu-title text-sm text-foreground kt-menu-item-here:font-medium kt-menu-item-here:text-mono kt-menu-item-show:text-mono kt-menu-link-hover:text-mono"
-                >
-                  Administración
-                </span>
-                <span
-                  class="kt-menu-arrow text-muted-foreground kt-menu-item-here:text-foreground kt-menu-item-show:text-foreground kt-menu-link-hover:text-foreground"
-                >
-                  <span class="inline-flex kt-menu-item-show:hidden">
-                    <i class="ki-filled ki-down text-xs"></i>
-                  </span>
-                  <span class="hidden kt-menu-item-show:inline-flex">
-                    <i class="ki-filled ki-up text-xs"></i>
-                  </span>
-                </span>
-              </button>
-
-              <div class="kt-menu-accordion gap-px ps-7" :class="{ show: isAdministrationActive }">
-                <div
-                  v-if="canViewUsers"
-                  class="kt-menu-item"
-                  :class="{ active: route.name === 'users.index' }"
-                >
-                  <RouterLink
-                    :to="{ name: 'users.index' }"
-                    class="kt-menu-link py-2 px-2.5 rounded-md kt-menu-item-active:bg-secondary kt-menu-link-hover:bg-secondary"
-                  >
-                    <span class="kt-menu-icon text-muted-foreground">
-                      <i class="ki-filled ki-people"></i>
-                    </span>
-                    <span
-                      class="kt-menu-title text-sm text-foreground kt-menu-item-active:font-medium kt-menu-item-active:text-mono kt-menu-link-hover:text-mono"
-                    >
-                      Usuarios
-                    </span>
-                  </RouterLink>
-                </div>
-
-                <div
-                  v-if="canViewRoles"
-                  class="kt-menu-item"
-                  :class="{ active: route.name === 'roles.index' }"
-                >
-                  <RouterLink
-                    :to="{ name: 'roles.index' }"
-                    class="kt-menu-link py-2 px-2.5 rounded-md kt-menu-item-active:bg-secondary kt-menu-link-hover:bg-secondary"
-                  >
-                    <span class="kt-menu-icon text-muted-foreground">
-                      <i class="ki-filled ki-security-user"></i>
-                    </span>
-                    <span
-                      class="kt-menu-title text-sm text-foreground kt-menu-item-active:font-medium kt-menu-item-active:text-mono kt-menu-link-hover:text-mono"
-                    >
-                      Roles y permisos
-                    </span>
-                  </RouterLink>
-                </div>
-              </div>
-            </div>
-
-            <!-- Communication -->
-            <div
-              v-if="canViewNews"
-              class="kt-menu-item"
-              :class="{ here: isCommunicationActive, show: isCommunicationActive }"
-              data-kt-menu-item-toggle="accordion"
-              data-kt-menu-item-trigger="click"
-            >
-              <button type="button" aria-label="Comunicación"
-                class="kt-menu-link w-full gap-2.5 py-2 px-2.5 kt-menu-item-here:bg-secondary kt-menu-item-show:bg-secondary kt-menu-link-hover:bg-secondary"
-              >
-                <span
-                  class="kt-menu-icon items-start text-muted-foreground text-lg kt-menu-item-here:text-mono kt-menu-item-show:text-mono kt-menu-link-hover:text-mono"
-                >
-                  <i class="ki-filled ki-messages"></i>
-                </span>
-                <span
-                  class="kt-menu-title text-sm text-foreground kt-menu-item-here:font-medium kt-menu-item-here:text-mono kt-menu-item-show:text-mono kt-menu-link-hover:text-mono"
-                  >Comunicación</span
-                >
-                <span
-                  class="kt-menu-arrow text-muted-foreground kt-menu-item-here:text-foreground kt-menu-item-show:text-foreground kt-menu-link-hover:text-foreground"
-                >
-                  <span class="inline-flex kt-menu-item-show:hidden"
-                    ><i class="ki-filled ki-down text-xs"></i
-                  ></span>
-                  <span class="hidden kt-menu-item-show:inline-flex"
-                    ><i class="ki-filled ki-up text-xs"></i
-                  ></span>
-                </span>
-              </button>
-              <div class="kt-menu-accordion gap-px ps-7" :class="{ show: isCommunicationActive }">
-                <div class="kt-menu-item" :class="{ active: route.name === 'news.index' }">
-                  <RouterLink
-                    :to="{ name: 'news.index' }"
-                    class="kt-menu-link py-2 px-2.5 rounded-md kt-menu-item-active:bg-secondary kt-menu-link-hover:bg-secondary"
-                  >
-                    <span class="kt-menu-icon text-muted-foreground"
-                      ><i class="ki-filled ki-notepad-edit"></i
-                    ></span>
-                    <span
-                      class="kt-menu-title text-sm text-foreground kt-menu-item-active:font-medium kt-menu-item-active:text-mono kt-menu-link-hover:text-mono"
-                      >Noticias</span
-                    >
-                  </RouterLink>
-                </div>
-              </div>
-            </div>
-
-            <!-- Public Profile -->
-            <div
-              v-if="false"
-              class="kt-menu-item"
-              :class="{
-                here: isPublicProfileActive,
-                show: isPublicProfileActive,
-              }"
-              data-kt-menu-item-toggle="accordion"
-              data-kt-menu-item-trigger="click"
-            >
-              <div
-                class="kt-menu-link gap-2.5 py-2 px-2.5 rounded-md kt-menu-item-hover:bg-transparent kt-menu-item-here:bg-transparent"
-              >
-                <span
-                  class="kt-menu-icon items-start text-muted-foreground text-lg kt-menu-item-here:text-mono kt-menu-item-show:text-mono kt-menu-link-hover:text-mono"
-                >
-                  <i class="ki-filled ki-profile-circle"></i>
-                </span>
-
-                <span
-                  class="kt-menu-title font-medium text-sm text-secondary-foreground kt-menu-item-here:text-mono kt-menu-item-show:text-mono kt-menu-link-hover:text-mono"
-                >
-                  Public Profile
-                </span>
-
-                <span
-                  class="kt-menu-arrow text-muted-foreground kt-menu-item-here:text-muted-foreground kt-menu-item-show:text-foreground kt-menu-link-hover:text-foreground"
-                >
-                  <span class="inline-flex kt-menu-item-show:hidden">
-                    <i class="ki-filled ki-down text-xs"></i>
-                  </span>
-
-                  <span class="hidden kt-menu-item-show:inline-flex">
-                    <i class="ki-filled ki-up text-xs"></i>
-                  </span>
-                </span>
-              </div>
-
-              <div class="kt-menu-accordion gap-px ps-7" :class="{ show: isPublicProfileActive }">
-                <!-- Profiles -->
-                <div
-                  class="kt-menu-item"
-                  :class="{
-                    here: route.name === 'public-profile-default',
-                    show: route.name === 'public-profile-default',
-                  }"
-                  data-kt-menu-item-toggle="accordion"
-                  data-kt-menu-item-trigger="click"
-                >
-                  <div
-                    class="kt-menu-link py-2 px-2.5 rounded-md border border-transparent !menu-item-here:bg-transparent"
-                  >
-                    <span
-                      class="kt-menu-title text-sm text-foreground kt-menu-item-here:text-mono kt-menu-item-show:text-mono kt-menu-link-hover:text-mono"
-                    >
-                      Profiles
-                    </span>
-
-                    <span
-                      class="kt-menu-arrow text-muted-foreground kt-menu-item-here:text-muted-foreground kt-menu-item-show:text-foreground kt-menu-link-hover:text-foreground"
-                    >
-                      <span class="inline-flex kt-menu-item-show:hidden">
-                        <i class="ki-filled ki-down text-xs"></i>
-                      </span>
-
-                      <span class="hidden kt-menu-item-show:inline-flex">
-                        <i class="ki-filled ki-up text-xs"></i>
-                      </span>
-                    </span>
-                  </div>
-
-                  <div class="kt-menu-accordion gap-px ps-2.5" :class="{ show: isProfilesActive }">
-                    <!-- Default -->
-                    <div
-                      class="kt-menu-item"
-                      :class="{
-                        here: route.name === 'public-profile-default',
-                        show: route.name === 'public-profile-default',
-                        active: route.name === 'public-profile-default',
-                      }"
-                    >
-                      <RouterLink
-                        :to="{ name: 'public-profile-default' }"
-                        class="kt-menu-link py-2 px-2.5 rounded-md kt-menu-item-active:bg-secondary kt-menu-link-hover:bg-secondary"
-                      >
-                        <span
-                          class="kt-menu-title text-sm text-foreground kt-menu-item-active:font-medium kt-menu-item-active:text-mono kt-menu-link-hover:text-mono"
-                        >
-                          Default
-                        </span>
-                      </RouterLink>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div
-              v-if="false"
-              class="kt-menu-item"
-              :class="{
-                here: isMyAccountActive,
-                show: isMyAccountActive,
-              }"
-              data-kt-menu-item-toggle="accordion"
-              data-kt-menu-item-trigger="click"
-            >
-              <div
-                class="kt-menu-link gap-2.5 py-2 px-2.5 rounded-md kt-menu-item-hover:bg-transparent kt-menu-item-here:bg-transparent"
-              >
-                <span
-                  class="kt-menu-icon items-start text-muted-foreground text-lg kt-menu-item-here:text-mono kt-menu-item-show:text-mono kt-menu-link-hover:text-mono"
-                >
-                  <i class="ki-filled ki-setting-2"> </i>
-                </span>
-                <span
-                  class="kt-menu-title font-medium text-sm text-secondary-foreground kt-menu-item-here:text-mono kt-menu-item-show:text-mono kt-menu-link-hover:text-mono"
-                >
-                  My Account
-                </span>
-                <span
-                  class="kt-menu-arrow text-muted-foreground kt-menu-item-here:text-muted-foreground kt-menu-item-show:text-foreground kt-menu-link-hover:text-foreground"
-                >
-                  <span class="inline-flex kt-menu-item-show:hidden">
-                    <i class="ki-filled ki-down text-xs"> </i>
-                  </span>
-                  <span class="hidden kt-menu-item-show:inline-flex">
-                    <i class="ki-filled ki-up text-xs"> </i>
-                  </span>
-                </span>
-              </div>
-              <div class="kt-menu-accordion gap-px ps-7" :class="{ show: isMyAccountActive }">
-                <div
-                  class="kt-menu-item"
-                  :class="{
-                    active: route.name === 'account-integrations',
-                  }"
-                >
-                  <RouterLink
-                    :to="{ name: 'account-integrations' }"
-                    class="kt-menu-link py-2 px-2.5 rounded-md kt-menu-item-active:bg-secondary kt-menu-link-hover:bg-secondary"
-                  >
-                    <span
-                      class="kt-menu-title text-sm text-foreground kt-menu-item-active:font-medium kt-menu-item-active:text-mono kt-menu-link-hover:text-mono"
-                    >
-                      Integrations
-                    </span>
-                  </RouterLink>
-                </div>
-                <
-              </div>
-            </div>
-          </div>
-        </div>
-        <!-- End of Primary Menu -->
-        <!-- Secondary Menu -->
-        <!-- <div>
-          <h3
-            class="text-sm text-muted-foreground uppercase ps-5 inline-block mb-3"
-          >
-            Outline
-          </h3>
-          <div
-            class="kt-menu flex flex-col w-full gap-1.5 px-3.5"
-            data-kt-menu="true"
-            data-kt-menu-accordion-expand-all="true"
-            id="sidebar_secondary_menu"
-          >
-            <div class="kt-menu-item">
-              <a
-                class="kt-menu-link py-1 px-2.5"
-                href="https://keenthemes.com/metronic/tailwind/docs/"
-              >
-                <span
-                  class="rounded-md flex items-center justify-center size-7 bg-coal-black kt-menu-link-hover:border-none me-2"
-                >
-                  <img
-                    alt=""
-                    class="size-3.5"
-                    src="/media/brand-logos/x-dark.svg"
-                  />
-                </span>
-                <span
-                  class="kt-menu-title text-sm text-secondary-foreground kt-menu-item-here:text-mono kt-menu-item-active:text-mono kt-menu-link-hover:text-mono"
-                >
-                  @keenthemes
-                </span>
-              </a>
-            </div>
-            <div class="kt-menu-item">
-              <a
-                class="kt-menu-link py-1 px-2.5"
-                href="https://github.com/keenthemes/"
-              >
-                <span
-                  class="rounded-md flex items-center justify-center size-7 bg-coal-black kt-menu-link-hover:border-none me-2"
-                >
-                  <img
-                    alt=""
-                    class="size-3.5"
-                    src="/media/brand-logos/slack.svg"
-                  />
-                </span>
-                <span
-                  class="kt-menu-title text-sm text-secondary-foreground kt-menu-item-here:text-mono kt-menu-item-active:text-mono kt-menu-link-hover:text-mono"
-                >
-                  @keenthemes_hub
-                </span>
-              </a>
-            </div>
-            <div class="kt-menu-item">
-              <a
-                class="kt-menu-link py-1 px-2.5"
-                href="https://keenthemes.com/metronic/tailwind/docs/"
-              >
-                <span
-                  class="rounded-md flex items-center justify-center size-7 bg-coal-black kt-menu-link-hover:border-none me-2"
-                >
-                  <img
-                    alt=""
-                    class="size-3.5"
-                    src="/media/brand-logos/figma.svg"
-                  />
-                </span>
-                <span
-                  class="kt-menu-title text-sm text-secondary-foreground kt-menu-item-here:text-mono kt-menu-item-active:text-mono kt-menu-link-hover:text-mono"
-                >
-                  metronic
-                </span>
-              </a>
-            </div>
-          </div>
-        </div> -->
-        <!-- Secondary Menu -->
-      </div>
-    </div>
-    <!-- End of Sidebar kt-menu-->
+              <i
+                class="ki-filled text-lg text-muted-foreground group-aria-[current=page]:text-cobre"
+                :class="item.icon"
+                aria-hidden="true"
+              />
+              {{ item.title }}
+            </RouterLink>
+          </li>
+        </ul>
+      </section>
+    </nav>
     <!-- Footer -->
     <div class="flex flex-center justify-between shrink-0 ps-4 pe-3.5 mb-3.5" id="sidebar_footer">
       <!-- User -->
@@ -500,13 +191,18 @@ const isMyAccountActive = computed(() => route.path.startsWith('/account'))
         data-kt-dropdown-placement-rtl="bottom-end"
         data-kt-dropdown-trigger="click"
       >
-        <div class="cursor-pointer shrink-0" data-kt-dropdown-toggle="true">
+        <button
+          type="button"
+          class="shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobre"
+          data-kt-dropdown-toggle="true"
+          aria-label="Menú de cuenta"
+        >
           <img
             :alt="userName"
             class="size-9 rounded-full border-2 border-mono/25 shrink-0 cursor-pointer"
             :src="userAvatar"
           />
-        </div>
+        </button>
         <div class="kt-dropdown-menu w-[250px]" data-kt-dropdown-menu="true">
           <div class="flex items-center justify-between px-2.5 py-1.5 gap-1.5">
             <div class="flex items-center gap-2">
@@ -751,13 +447,13 @@ const isMyAccountActive = computed(() => route.path.startsWith('/account'))
             <div class="flex items-center gap-2 justify-between">
               <span class="flex items-center gap-2">
                 <i class="ki-filled ki-moon text-base text-muted-foreground"> </i>
-                <span class="font-medium text-2sm"> Dark Mode </span>
+                <span class="font-medium text-2sm"> Modo oscuro </span>
               </span>
               <input
                 class="kt-switch"
                 data-kt-theme-switch-state="dark"
                 data-kt-theme-switch-toggle="true"
-                name="check"
+                aria-label="Modo oscuro"
                 type="checkbox"
                 value="1"
               />
@@ -2472,13 +2168,15 @@ const isMyAccountActive = computed(() => route.path.startsWith('/account'))
         </div> -->
         <!--End of Notifications Drawer-->
         <!-- End of Notifications -->
-        <a
-          class="kt-btn kt-btn-ghost kt-btn-icon size-8 hover:bg-background hover:[&_i]:text-primary"
-          href="#"
-          @click.prevent
+        <button
+          type="button"
+          class="kt-btn kt-btn-ghost kt-btn-icon size-9 hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobre"
+          aria-label="Cerrar sesión"
+          :disabled="loggingOut"
+          @click="handleLogout"
         >
-          <i class="ki-filled ki-exit-right"> </i>
-        </a>
+          <i class="ki-filled ki-exit-right" aria-hidden="true" />
+        </button>
       </div>
     </div>
     <!-- End of Footer -->
