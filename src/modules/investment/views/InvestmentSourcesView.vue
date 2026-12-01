@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { onBeforeRouteLeave } from 'vue-router'
-import AccessPageHeader from '@/components/ui/AccessPageHeader.vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import FormDialog from '@/components/ui/FormDialog.vue'
 import TerritoryPagination from '@/modules/territory/components/TerritoryPagination.vue'
 import { firstFieldError, getApiError, type ApiError } from '@/shared/api/errors'
@@ -135,12 +134,14 @@ function close() {
   sourceId.value = null
 }
 
-onBeforeRouteLeave(
-  (to) =>
-    (to.name === 'login' && !auth.isAuthenticated) ||
+function allowLeave() {
+  return (
     !mode.value ||
-    (!busy.value && (!dirty.value || window.confirm('¿Descartar los cambios de la fuente?'))),
-)
+    (!busy.value && (!dirty.value || window.confirm('¿Descartar los cambios de la fuente?')))
+  )
+}
+onBeforeRouteLeave((to) => (to.name === 'login' && !auth.isAuthenticated) || allowLeave())
+onBeforeRouteUpdate((to, from) => to.query.tab === from.query.tab || allowLeave())
 function beforeUnload(event: BeforeUnloadEvent) {
   if (mode.value && (dirty.value || busy.value)) event.preventDefault()
 }
@@ -203,13 +204,13 @@ async function save() {
 </script>
 
 <template>
-  <AccessPageHeader
-    title="Fuentes de información"
-    description="Gestiona las referencias documentales de proyectos y presupuestos."
-    :action-label="canCreate ? 'Registrar fuente' : ''"
-    @action="start('create')"
-  />
-  <div class="kt-container-fixed space-y-4">
+  <div class="space-y-3">
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <h2 class="text-base font-semibold text-mono">Fuentes de información</h2>
+      <button v-if="canCreate" type="button" class="kt-btn kt-btn-primary" @click="start('create')">
+        <i class="ki-filled ki-plus" aria-hidden="true" /> Registrar fuente
+      </button>
+    </header>
     <p v-if="success" role="status" class="rounded-lg bg-success/10 p-3 text-sm text-foreground">
       {{ success }}
     </p>

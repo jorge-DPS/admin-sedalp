@@ -25,6 +25,14 @@ En Cartografía, abre **Visor territorial** para explorar geometrías, **Delimit
 
 Los detalles del flujo, los permisos y los contratos REST están en el [mapeo técnico](MAPEO_PROYECTO%20VUEJS3.md#cartografía-administrativa).
 
+## Inversiones
+
+**Panel Estratégico**, **Proyectos** y **Catálogos de inversiones** son las entradas principales. La pantalla de catálogos reúne instituciones, sectores, ejes estratégicos, tipos de intervención, estados y fuentes. Cada pestaña respeta los permisos de consulta y de edición. La ficha de proyecto permite registrar presupuestos y sus revisiones por gestión.
+
+El Panel Estratégico abre en **Gestión administrativa** y permite consultar registros, incluidos los borradores. **Vista previa pública** muestra los datos y límites que Laravel ya expone al portal. La ficha administrativa ofrece, además, una vista previa de los campos públicos de un proyecto antes de publicarlo.
+
+Consulta los [contratos y requerimientos pendientes](MAPEO_PROYECTO%20VUEJS3.md#inversiones-y-panel-estratégico).
+
 ## Estructura del proyecto
 
 ```text

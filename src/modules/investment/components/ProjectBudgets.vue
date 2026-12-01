@@ -224,7 +224,12 @@ async function save() {
 </script>
 
 <template>
-  <section v-if="canRead" class="kt-card min-w-0" aria-labelledby="investment-budgets-heading">
+  <section
+    v-if="canRead"
+    id="presupuestos"
+    class="kt-card min-w-0 scroll-mt-16"
+    aria-labelledby="investment-budgets-heading"
+  >
     <header class="kt-card-header flex-wrap gap-3">
       <h2 id="investment-budgets-heading" class="kt-card-title">Presupuestos por gestión</h2>
       <button v-if="canCreate" type="button" class="kt-btn kt-btn-primary" @click="start('create')">

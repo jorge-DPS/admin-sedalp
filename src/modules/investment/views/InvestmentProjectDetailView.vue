@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import AccessPageHeader from '@/components/ui/AccessPageHeader.vue'
 import FormDialog from '@/components/ui/FormDialog.vue'
@@ -10,6 +10,7 @@ import ProjectBudgets from '../components/ProjectBudgets.vue'
 import ProjectStatusBadge from '../components/ProjectStatusBadge.vue'
 import type { Project } from '../types/project.types'
 import { formatMoney } from '../utils/money'
+import { effectiveProjectProvinces } from '../utils/projectCoverage'
 
 type ProjectAction = 'publish' | 'withdraw' | 'remove'
 
@@ -22,6 +23,7 @@ const loading = ref(true)
 const error = shallowRef<ApiError | null>(null)
 const success = ref('')
 const action = ref<ProjectAction | null>(null)
+const publicPreview = ref(false)
 const actionError = ref('')
 const busy = ref(false)
 const canEdit = computed(() => auth.hasPermission('investment.projects.update'))
@@ -111,8 +113,15 @@ const sections = computed<
       fields: [
         ['Provincia principal', catalogLabel(value.main_province, value.main_province_id)],
         [
-          'Provincias beneficiadas',
+          'Provincias declaradas por la fuente',
           value.provinces?.map((item) => catalogLabel(item, item.id)).join(', '),
+        ],
+        [
+          'Provincias derivadas de municipios',
+          effectiveProjectProvinces(value)
+            .filter(({ derived }) => derived)
+            .map(({ name }) => name)
+            .join(', '),
         ],
         [
           'Municipios beneficiados',
@@ -146,6 +155,7 @@ const sections = computed<
 })
 
 async function load() {
+  publicPreview.value = false
   request?.abort()
   project.value = null
   action.value = null
@@ -219,6 +229,15 @@ onBeforeRouteUpdate(
   (to, from) => to.params.projectId === from.params.projectId || canLeaveDuringAction(),
 )
 watch(projectId, load, { immediate: true })
+watch(
+  [project, () => route.hash, canReadBudgets],
+  async ([item, hash, canRead]) => {
+    if (!item || hash !== '#presupuestos' || !canRead) return
+    await nextTick()
+    document.getElementById('presupuestos')?.scrollIntoView({ block: 'start' })
+  },
+  { flush: 'post' },
+)
 onScopeDispose(() => request?.abort())
 </script>
 
@@ -233,6 +252,16 @@ onScopeDispose(() => request?.abort())
         <i class="ki-filled ki-arrow-left" aria-hidden="true" /> Volver a proyectos
       </RouterLink>
       <div v-if="project" class="flex flex-wrap gap-2">
+        <button type="button" class="kt-btn kt-btn-outline" @click="publicPreview = true">
+          <i class="ki-filled ki-eye" aria-hidden="true" /> Vista previa del proyecto
+        </button>
+        <RouterLink
+          v-if="canReadBudgets"
+          :to="{ path: route.path, query: route.query, hash: '#presupuestos' }"
+          class="kt-btn kt-btn-outline"
+        >
+          <i class="ki-filled ki-wallet" aria-hidden="true" /> Presupuestos
+        </RouterLink>
         <RouterLink
           v-if="canEdit"
           :to="{
@@ -330,6 +359,56 @@ onScopeDispose(() => request?.abort())
       />
     </template>
   </div>
+
+  <FormDialog
+    v-if="publicPreview && project"
+    title="Vista previa del proyecto"
+    description="Revisa los campos de la ficha pública antes de confirmar la publicación."
+    wide
+    @close="publicPreview = false"
+  >
+    <section class="space-y-3" aria-label="Datos de la ficha pública">
+      <div>
+        <p v-if="project.source_code" class="text-xs text-muted-foreground">
+          {{ project.source_code }}
+        </p>
+        <h3 class="break-words text-base font-semibold text-mono">
+          {{ project.short_name || project.name }}
+        </h3>
+        <p class="mt-1 text-sm text-muted-foreground">
+          {{ project.institution?.name ?? 'Institución no disponible' }}
+        </p>
+      </div>
+      <ProjectStatusBadge :status="project.project_status" />
+      <dl class="grid gap-3 border-t border-input pt-3 text-sm sm:grid-cols-2">
+        <div>
+          <dt class="text-muted-foreground">Sector</dt>
+          <dd>{{ project.sector?.name ?? 'N/D' }}</dd>
+        </div>
+        <div>
+          <dt class="text-muted-foreground">Costo total</dt>
+          <dd class="tabular-nums">{{ formatMoney(project.total_cost_bob) }}</dd>
+        </div>
+        <div>
+          <dt class="text-muted-foreground">Eje estratégico</dt>
+          <dd>{{ project.strategic_axis?.name ?? 'N/D' }}</dd>
+        </div>
+        <div>
+          <dt class="text-muted-foreground">Tipo de intervención</dt>
+          <dd>{{ project.intervention_type?.name ?? 'N/D' }}</dd>
+        </div>
+        <div class="sm:col-span-2">
+          <dt class="text-muted-foreground">Municipios beneficiados</dt>
+          <dd>
+            {{ project.municipalities?.map(({ name }) => name).join(', ') || 'Sin municipios' }}
+          </dd>
+        </div>
+      </dl>
+    </section>
+    <button type="button" class="kt-btn kt-btn-outline" @click="publicPreview = false">
+      Cerrar vista previa
+    </button>
+  </FormDialog>
 
   <FormDialog
     v-if="confirmation"

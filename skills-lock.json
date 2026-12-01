@@ -9,6 +9,14 @@
       "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
       "installMode": "copy"
     },
+    "modern-web-design": {
+      "source": "freshtechbro/claudedesignskills",
+      "commit": "1da73febff0c3e1dfefc07f8a5ef8f7d1dfdb6cd",
+      "sourceType": "github",
+      "skillPath": ".claude/skills/modern-web-design/SKILL.md",
+      "computedHash": "53699f8407228421027c32879e181a8257c9ce2fd2dc1f536fdbd668f724f0d0",
+      "installMode": "copy"
+    },
     "modern-web-guidance": {
       "source": "GoogleChrome/modern-web-guidance",
       "commit": "9eb7c2884b645e85d6da1731fcaa96f5146f01a6",

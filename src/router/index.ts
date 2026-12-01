@@ -1,7 +1,10 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, type LocationQuery } from 'vue-router'
 
 import DefaultLayout from '@/layouts/DefaultLayout.vue'
-import { investmentCatalogPages } from '@/modules/investment/navigation'
+import {
+  investmentCatalogPages,
+  investmentCatalogPermissions,
+} from '@/modules/investment/navigation'
 import {
   canImportBoundaries,
   canViewBoundaries,
@@ -12,7 +15,7 @@ import pinia from '@/stores'
 import { useAuthStore } from '@/stores/auth'
 import { reinitializeMetronic } from '@/utils/metronic'
 
-function cartographyAccess(allowed: (has: (permission: string) => boolean) => boolean) {
+function permissionAccess(allowed: (has: (permission: string) => boolean) => boolean) {
   const auth = useAuthStore(pinia)
   return allowed(auth.hasPermission) || { name: 'dashboard', query: { forbidden: '1' } }
 }
@@ -121,7 +124,7 @@ const router = createRouter({
           path: 'mapas/delimitaciones',
           name: 'maps.boundaries',
           component: () => import('@/modules/maps/views/TerritorialBoundariesView.vue'),
-          beforeEnter: () => cartographyAccess(canViewBoundaries),
+          beforeEnter: () => permissionAccess(canViewBoundaries),
           meta: {
             title: 'Delimitaciones',
             breadcrumbs: ['Cartografía', 'Delimitaciones'],
@@ -131,7 +134,7 @@ const router = createRouter({
           path: 'mapas/delimitaciones/importar',
           name: 'maps.boundaries.import',
           component: () => import('@/modules/maps/views/BoundaryImportView.vue'),
-          beforeEnter: () => cartographyAccess(canImportBoundaries),
+          beforeEnter: () => permissionAccess(canImportBoundaries),
           meta: {
             title: 'Importar delimitaciones',
             breadcrumbs: ['Cartografía', 'Delimitaciones', 'Importar'],
@@ -141,10 +144,20 @@ const router = createRouter({
           path: 'mapas',
           name: 'maps.index',
           component: () => import('@/modules/maps/views/MapManagementView.vue'),
-          beforeEnter: () => cartographyAccess(canViewTerritorialMap),
+          beforeEnter: () => permissionAccess(canViewTerritorialMap),
           meta: {
             title: 'Visor territorial',
             breadcrumbs: ['Cartografía', 'Visor territorial'],
+          },
+        },
+        {
+          path: 'inversiones/panel-estrategico',
+          name: 'investment.panel',
+          component: () => import('@/modules/investment/views/InvestmentStrategicPanelView.vue'),
+          meta: {
+            permission: 'investment.projects.view',
+            title: 'Panel Estratégico',
+            breadcrumbs: ['Inversiones', 'Panel Estratégico'],
           },
         },
         {
@@ -188,25 +201,39 @@ const router = createRouter({
           },
         },
         {
-          path: 'inversiones/fuentes',
-          name: 'investment.sources.index',
-          component: () => import('@/modules/investment/views/InvestmentSourcesView.vue'),
+          path: 'inversiones/catalogos',
+          name: 'investment.catalogs.index',
+          component: () => import('@/modules/investment/views/InvestmentCatalogWorkspaceView.vue'),
+          beforeEnter: (to) =>
+            permissionAccess((hasPermission) => {
+              if (to.query.tab === 'sources') return hasPermission('investment.sources.view')
+              if (investmentCatalogPages.some(({ catalog }) => catalog === to.query.tab)) {
+                return hasPermission('investment.catalogs.view')
+              }
+              return investmentCatalogPermissions.some(hasPermission)
+            }),
           meta: {
-            title: 'Fuentes de información',
-            breadcrumbs: ['Inversiones', 'Fuentes de información'],
-            permission: 'investment.sources.view',
+            title: 'Catálogos de inversiones',
+            breadcrumbs: ['Inversiones', 'Catálogos de inversiones'],
           },
         },
-        ...investmentCatalogPages.map(({ catalog, slug, title }) => ({
+        {
+          path: 'inversiones/fuentes',
+          name: 'investment.sources.index',
+          redirect: (to) => ({
+            name: 'investment.catalogs.index',
+            query: { ...to.query, tab: 'sources' },
+            hash: to.hash,
+          }),
+        },
+        ...investmentCatalogPages.map(({ catalog, slug }) => ({
           path: 'inversiones/' + slug,
           name: 'investment.catalogs.' + catalog,
-          component: () => import('@/modules/investment/views/InvestmentCatalogView.vue'),
-          props: { catalog },
-          meta: {
-            title,
-            breadcrumbs: ['Inversiones', title],
-            permission: 'investment.catalogs.view',
-          },
+          redirect: (to: { query: LocationQuery; hash: string }) => ({
+            name: 'investment.catalogs.index',
+            query: { ...to.query, tab: catalog },
+            hash: to.hash,
+          }),
         })),
         // Página inicial después del login
         {

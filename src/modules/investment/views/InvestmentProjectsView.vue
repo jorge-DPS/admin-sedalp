@@ -9,6 +9,7 @@ import { getApiError, type ApiError } from '@/shared/api/errors'
 import type { PaginationMeta } from '@/shared/api/types'
 import { useAuthStore } from '@/stores/auth'
 import InvestmentCatalogFilter from '../components/InvestmentCatalogFilter.vue'
+import { effectiveProjectProvinces } from '../utils/projectCoverage'
 import { projectsApi } from '../api/projects.api'
 import ProjectStatusBadge from '../components/ProjectStatusBadge.vue'
 import type { Project, ProjectFilters, ProjectSort } from '../types/project.types'
@@ -24,6 +25,12 @@ const catalogFields = [
   { key: 'intervention_type_id', catalog: 'intervention_types', label: 'Tipo de intervención' },
   { key: 'project_status_id', catalog: 'project_statuses', label: 'Estado' },
 ] as const
+const primaryCatalogFields = catalogFields.filter(
+  ({ key }) => key === 'institution_id' || key === 'project_status_id',
+)
+const secondaryCatalogFields = catalogFields.filter(
+  ({ key }) => key !== 'institution_id' && key !== 'project_status_id',
+)
 const sortFields: Record<ProjectSort, string> = {
   id: 'Registro',
   name: 'Nombre',
@@ -86,7 +93,16 @@ const hasFilters = computed(() =>
 const advancedOpen = ref(
   Object.entries(draft.value).some(
     ([key, value]) =>
-      !['search', 'sort_direction', 'per_page'].includes(key) && value !== null && value !== '',
+      ![
+        'search',
+        'institution_id',
+        'project_status_id',
+        'province_id',
+        'sort_direction',
+        'per_page',
+      ].includes(key) &&
+      value !== null &&
+      value !== '',
   ),
 )
 const projects = shallowRef<Project[]>([])
@@ -197,163 +213,183 @@ function changePage(page: number) {
     </p>
     <section aria-label="Filtros de proyectos" class="kt-card">
       <div class="kt-card-content space-y-4">
-        <form class="flex flex-wrap items-end gap-3" @submit.prevent="applyFilters">
-          <label class="flex min-w-0 grow flex-col gap-1.5 text-sm font-medium text-mono">
-            Buscar proyectos
-            <input
-              v-model="draft.search"
-              name="search"
-              type="search"
-              class="kt-input w-full text-foreground"
-              maxlength="150"
-              placeholder="Nombre o código…"
-            />
-          </label>
-          <button class="kt-btn kt-btn-primary" type="submit">
-            <i class="ki-filled ki-magnifier" aria-hidden="true" /> Buscar
-          </button>
-          <RouterLink
-            v-if="hasFilters || route.query.sort_by"
-            :to="{ name: 'investment.projects.index' }"
-            class="kt-btn kt-btn-outline"
+        <form class="space-y-4" @submit.prevent="applyFilters">
+          <div
+            class="grid min-w-0 items-start gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(11rem,1.5fr)_repeat(3,minmax(0,1fr))]"
           >
-            Limpiar filtros
-          </RouterLink>
-        </form>
-
-        <details
-          :open="advancedOpen"
-          @toggle="advancedOpen = ($event.currentTarget as HTMLDetailsElement).open"
-        >
-          <summary
-            class="w-fit cursor-pointer rounded text-sm font-medium text-mono focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
-            Filtros avanzados
-          </summary>
-          <form v-if="advancedOpen" class="mt-4 space-y-4" @submit.prevent="applyFilters">
-            <div
-              v-if="canReadCatalogs"
-              class="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-3"
-            >
+            <label class="flex min-w-0 flex-col gap-1.5 text-sm font-medium text-mono">
+              Buscar proyectos
+              <input
+                v-model="draft.search"
+                name="search"
+                type="search"
+                class="kt-input w-full text-foreground"
+                maxlength="150"
+                placeholder="Nombre o código…"
+              />
+            </label>
+            <template v-if="canReadCatalogs">
               <InvestmentCatalogFilter
-                v-for="field in catalogFields"
+                v-for="field in primaryCatalogFields"
                 :key="field.key"
                 v-model="draft[field.key]"
                 :catalog="field.catalog"
                 :label="field.label"
                 :name="field.key"
               />
-            </div>
-            <fieldset
-              class="grid grid-cols-1 items-start gap-4 border-t border-border pt-3 sm:grid-cols-2 xl:grid-cols-3"
+            </template>
+            <TerritoryCatalogSelect
+              v-if="auth.hasPermission('provinces.view')"
+              id="investment-filter-province"
+              v-model="draft.province_id"
+              kind="provinces"
+            />
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button class="kt-btn kt-btn-primary" type="submit">
+              <i class="ki-filled ki-magnifier" aria-hidden="true" /> Aplicar filtros
+            </button>
+            <RouterLink
+              v-if="hasFilters || route.query.sort_by"
+              :to="{ name: 'investment.projects.index' }"
+              class="kt-btn kt-btn-ghost"
             >
-              <legend class="pe-2 text-sm font-semibold text-mono">Territorio</legend>
-              <TerritoryCatalogSelect
-                v-if="auth.hasPermission('regions.view')"
-                id="investment-filter-region"
-                v-model="draft.region_id"
-                kind="regions"
-              />
-              <label
-                v-if="auth.hasPermission('regions.view')"
-                class="flex flex-col gap-1.5 text-sm font-medium text-mono"
-              >
-                Fecha de pertenencia regional
-                <input
-                  v-model="draft.region_date"
-                  name="region_date"
-                  type="date"
-                  class="kt-input w-full text-foreground"
-                  :disabled="draft.region_id === null"
-                />
-              </label>
-              <TerritoryCatalogSelect
-                v-if="auth.hasPermission('provinces.view')"
-                id="investment-filter-province"
-                v-model="draft.province_id"
-                kind="provinces"
-              />
-              <MunicipalitySelect
-                v-if="auth.hasPermission('municipalities.view')"
-                id="investment-filter-municipality"
-                v-model="draft.municipality_id"
-              />
-              <p
-                v-if="
-                  !auth.hasAnyPermission('regions.view', 'provinces.view', 'municipalities.view')
-                "
-                class="text-sm text-muted-foreground"
-              >
-                No tienes permisos para consultar los catálogos territoriales.
-              </p>
-            </fieldset>
-            <div
-              class="grid grid-cols-1 gap-4 border-t border-border pt-4 sm:grid-cols-2 xl:grid-cols-4"
+              Limpiar filtros
+            </RouterLink>
+          </div>
+          <details
+            :open="advancedOpen"
+            @toggle="advancedOpen = ($event.currentTarget as HTMLDetailsElement).open"
+          >
+            <summary
+              class="w-fit cursor-pointer rounded text-sm font-medium text-mono focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
-              <label class="flex flex-col gap-1.5 text-sm font-medium text-mono">
-                Año de origen
-                <input
-                  v-model.number="draft.source_year"
-                  name="source_year"
-                  type="number"
-                  min="1900"
-                  max="2100"
-                  class="kt-input w-full text-foreground"
+              Filtros avanzados
+            </summary>
+            <div v-if="advancedOpen" class="mt-3 space-y-4 border-t border-input pt-3">
+              <div
+                v-if="canReadCatalogs"
+                class="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-3"
+              >
+                <InvestmentCatalogFilter
+                  v-for="field in secondaryCatalogFields"
+                  :key="field.key"
+                  v-model="draft[field.key]"
+                  :catalog="field.catalog"
+                  :label="field.label"
+                  :name="field.key"
                 />
-              </label>
-              <label class="flex flex-col gap-1.5 text-sm font-medium text-mono">
-                Ordenar por
-                <select
-                  v-model="draft.sort_by"
-                  name="sort_by"
-                  class="kt-select w-full text-foreground"
+              </div>
+              <fieldset
+                class="grid grid-cols-1 items-start gap-4 border-t border-border pt-3 sm:grid-cols-2 xl:grid-cols-3"
+              >
+                <legend class="pe-2 text-sm font-semibold text-mono">Territorio</legend>
+                <TerritoryCatalogSelect
+                  v-if="auth.hasPermission('regions.view')"
+                  id="investment-filter-region"
+                  v-model="draft.region_id"
+                  kind="regions"
+                />
+                <label
+                  v-if="auth.hasPermission('regions.view')"
+                  class="flex flex-col gap-1.5 text-sm font-medium text-mono"
                 >
-                  <option value="">Orden predeterminado</option>
-                  <option v-for="(label, key) in sortFields" :key="key" :value="key">
-                    {{ label }}
-                  </option>
-                </select>
-              </label>
-              <label class="flex flex-col gap-1.5 text-sm font-medium text-mono">
-                Dirección
-                <select
-                  v-model="draft.sort_direction"
-                  name="sort_direction"
-                  class="kt-select w-full text-foreground"
-                  :disabled="!draft.sort_by"
+                  Fecha de pertenencia regional
+                  <input
+                    v-model="draft.region_date"
+                    name="region_date"
+                    type="date"
+                    class="kt-input w-full text-foreground"
+                    :disabled="draft.region_id === null"
+                  />
+                </label>
+                <MunicipalitySelect
+                  v-if="auth.hasPermission('municipalities.view')"
+                  id="investment-filter-municipality"
+                  v-model="draft.municipality_id"
+                />
+                <p
+                  v-if="
+                    !auth.hasAnyPermission('regions.view', 'provinces.view', 'municipalities.view')
+                  "
+                  class="text-sm text-muted-foreground"
                 >
-                  <option value="asc">Ascendente</option>
-                  <option value="desc">Descendente</option>
-                </select>
-              </label>
-              <label class="flex flex-col gap-1.5 text-sm font-medium text-mono">
-                Resultados por página
-                <select
-                  v-model="draft.per_page"
-                  name="per_page"
-                  class="kt-select w-full text-foreground"
-                >
-                  <option
-                    :value="draft.per_page"
-                    v-if="![15, 25, 50, 100].includes(draft.per_page)"
+                  No tienes permisos para consultar los catálogos territoriales.
+                </p>
+              </fieldset>
+              <div
+                class="grid grid-cols-1 gap-4 border-t border-border pt-4 sm:grid-cols-2 xl:grid-cols-4"
+              >
+                <label class="flex flex-col gap-1.5 text-sm font-medium text-mono">
+                  Año de origen
+                  <input
+                    v-model.number="draft.source_year"
+                    name="source_year"
+                    type="number"
+                    min="1900"
+                    max="2100"
+                    class="kt-input w-full text-foreground"
+                  />
+                </label>
+                <label class="flex flex-col gap-1.5 text-sm font-medium text-mono">
+                  Ordenar por
+                  <select
+                    v-model="draft.sort_by"
+                    name="sort_by"
+                    class="kt-select w-full text-foreground"
                   >
-                    {{ draft.per_page }}
-                  </option>
-                  <option v-for="size in [15, 25, 50, 100]" :key="size" :value="size">
-                    {{ size }}
-                  </option>
-                </select>
-              </label>
+                    <option value="">Orden predeterminado</option>
+                    <option v-for="(label, key) in sortFields" :key="key" :value="key">
+                      {{ label }}
+                    </option>
+                  </select>
+                </label>
+                <label class="flex flex-col gap-1.5 text-sm font-medium text-mono">
+                  Dirección
+                  <select
+                    v-model="draft.sort_direction"
+                    name="sort_direction"
+                    class="kt-select w-full text-foreground"
+                    :disabled="!draft.sort_by"
+                  >
+                    <option value="asc">Ascendente</option>
+                    <option value="desc">Descendente</option>
+                  </select>
+                </label>
+                <label class="flex flex-col gap-1.5 text-sm font-medium text-mono">
+                  Resultados por página
+                  <select
+                    v-model="draft.per_page"
+                    name="per_page"
+                    class="kt-select w-full text-foreground"
+                  >
+                    <option
+                      :value="draft.per_page"
+                      v-if="![15, 25, 50, 100].includes(draft.per_page)"
+                    >
+                      {{ draft.per_page }}
+                    </option>
+                    <option v-for="size in [15, 25, 50, 100]" :key="size" :value="size">
+                      {{ size }}
+                    </option>
+                  </select>
+                </label>
+              </div>
             </div>
-            <button class="kt-btn kt-btn-primary" type="submit">Aplicar filtros</button>
-          </form>
-        </details>
+          </details>
+        </form>
       </div>
     </section>
 
     <section class="kt-card min-w-0" aria-label="Resultados de proyectos" :aria-busy="loading">
-      <div v-if="loading" class="kt-card-content text-sm text-muted-foreground" role="status">
-        Cargando proyectos…
+      <div v-if="loading" class="kt-card-content space-y-3">
+        <p role="status" class="text-sm text-muted-foreground">Cargando proyectos…</p>
+        <div
+          v-for="row in 3"
+          :key="row"
+          class="h-9 rounded-md bg-secondary motion-safe:animate-pulse"
+          aria-hidden="true"
+        />
       </div>
       <div v-else-if="error" class="kt-card-content space-y-2" role="alert">
         <p class="text-sm text-destructive">
@@ -386,22 +422,43 @@ function changePage(page: number) {
         }}
       </div>
       <template v-else>
-        <div class="overflow-x-auto" role="region" aria-label="Tabla de proyectos" tabindex="0">
-          <table class="kt-table">
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 border-b border-input px-4 py-3"
+        >
+          <p role="status" class="text-sm font-medium text-mono">
+            {{ meta?.total }} {{ meta?.total === 1 ? 'proyecto' : 'proyectos' }}
+          </p>
+          <p id="project-list-budget-note" class="text-xs text-muted-foreground">
+            Consulta el presupuesto anual en la ficha del proyecto.
+          </p>
+        </div>
+        <div
+          class="min-w-0 overflow-x-auto"
+          role="region"
+          aria-label="Tabla de proyectos"
+          tabindex="0"
+        >
+          <table class="kt-table min-w-[59rem]" aria-describedby="project-list-budget-note">
             <thead>
               <tr>
                 <th scope="col">Proyecto</th>
                 <th scope="col">Institución</th>
-                <th scope="col">Provincia principal</th>
-                <th scope="col" class="text-end">Costo total</th>
+                <th scope="col">Sector</th>
+                <th scope="col">Cobertura beneficiada</th>
+                <th scope="col" class="text-end">Costo total (Bs)</th>
+                <th scope="col" class="text-end">Presupuesto anual</th>
                 <th scope="col">Estado</th>
-                <th scope="col">Publicación</th>
                 <th v-if="canEdit" scope="col">Acciones</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="project in projects" :key="project.id">
-                <th scope="row" class="min-w-52 whitespace-normal px-4 py-2.5 text-start">
+              <tr v-for="project in projects" :key="project.id" class="align-top">
+                <th scope="row" class="min-w-40 max-w-64 whitespace-normal px-4 py-2.5 text-start">
+                  <span
+                    v-if="project.source_code"
+                    class="mb-0.5 block text-xs font-normal text-muted-foreground"
+                    >{{ project.source_code }}</span
+                  >
                   <RouterLink
                     class="break-words font-semibold text-mono underline underline-offset-2 hover:decoration-primary"
                     :to="{
@@ -409,30 +466,48 @@ function changePage(page: number) {
                       params: { projectId: project.id },
                       query: route.query,
                     }"
-                  >
-                    {{ project.short_name || project.name }}
-                  </RouterLink>
-                  <span
-                    v-if="project.source_code"
-                    class="mt-1 block text-xs text-muted-foreground"
-                    >{{ project.source_code }}</span
+                    >{{ project.short_name || project.name }}</RouterLink
                   >
                 </th>
-                <td class="min-w-32 whitespace-normal">{{ project.institution?.name ?? 'N/D' }}</td>
-                <td class="min-w-28 whitespace-normal">
-                  {{ project.main_province?.name ?? 'N/D' }}
+                <td class="max-w-36 whitespace-normal">{{ project.institution?.name ?? 'N/D' }}</td>
+                <td class="max-w-36 whitespace-normal">{{ project.sector?.name ?? 'N/D' }}</td>
+                <td class="min-w-40 max-w-52 whitespace-normal">
+                  <p class="text-xs leading-5">
+                    {{
+                      effectiveProjectProvinces(project)
+                        .map(({ name }) => name)
+                        .join(', ') || 'Sin provincias'
+                    }}
+                  </p>
+                  <p v-if="!project.municipalities?.length" class="text-xs text-muted-foreground">
+                    Sin municipios
+                  </p>
+                  <p
+                    v-else-if="project.municipalities.length <= 2"
+                    class="text-xs text-muted-foreground"
+                  >
+                    {{ project.municipalities.map(({ name }) => name).join(', ') }}
+                  </p>
+                  <details v-else class="text-xs text-muted-foreground">
+                    <summary
+                      class="w-fit cursor-pointer rounded leading-5 text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      {{ project.municipalities.length }} municipios
+                    </summary>
+                    <ul class="mt-1 list-disc space-y-0.5 ps-4">
+                      <li v-for="municipality in project.municipalities" :key="municipality.id">
+                        {{ municipality.name }}
+                      </li>
+                    </ul>
+                  </details>
                 </td>
                 <td class="whitespace-nowrap text-end tabular-nums">
                   {{ formatMoney(project.total_cost_bob) }}
                 </td>
-                <td><ProjectStatusBadge :status="project.project_status" /></td>
-                <td>
-                  <span
-                    class="kt-badge kt-badge-outline"
-                    :class="project.is_published ? 'kt-badge-success' : 'kt-badge-secondary'"
-                    >{{ project.is_published ? 'Publicado' : 'Sin publicar' }}</span
-                  >
+                <td class="text-end text-muted-foreground">
+                  <span aria-label="Disponible en la ficha">—</span>
                 </td>
+                <td><ProjectStatusBadge :status="project.project_status" /></td>
                 <td v-if="canEdit">
                   <RouterLink
                     class="kt-btn kt-btn-sm kt-btn-outline"

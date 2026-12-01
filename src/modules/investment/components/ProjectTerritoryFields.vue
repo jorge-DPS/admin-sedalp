@@ -4,6 +4,7 @@ import TerritoryPagination from '@/modules/territory/components/TerritoryPaginat
 import { useMunicipalities } from '@/modules/territory/composables/useMunicipalities'
 import { useTerritoryCatalog } from '@/modules/territory/composables/useTerritoryCatalog'
 import type { Municipality, Province } from '@/modules/territory/types/territory.types'
+import { normalizedLabel } from '../utils/institutions'
 
 interface Coverage {
   mainProvinceId: number | null
@@ -43,6 +44,10 @@ const provinceRecords = computed(
   () =>
     new Map([
       ...(props.initialProvinces ?? []).map((item) => [item.id, item] as const),
+      ...[
+        ...municipalityRecords.value.values(),
+        ...municipalityLookup.municipalities.value,
+      ].flatMap((item) => (item.province ? [[item.province.id, item.province] as const] : [])),
       ...provinceLookup.items.value.map((item) => [item.id, item] as const),
     ]),
 )
@@ -54,19 +59,33 @@ const selectedMunicipalities = computed(() =>
     active: municipalityRecords.value.get(id)?.active,
   })),
 )
-const missingProvinceIds = computed(() => [
+const derivedProvinceIds = computed(() => [
   ...new Set(
     selectedMunicipalities.value
-      .map((item) => item.provinceId)
-      .filter((id): id is number => id !== undefined && !coverage.value.provinceIds.includes(id)),
+      .map(({ provinceId }) => provinceId)
+      .filter((id): id is number => id !== undefined),
   ),
 ])
+const effectiveProvinceIds = computed(() =>
+  [...new Set([...coverage.value.provinceIds, ...derivedProvinceIds.value])].sort((left, right) =>
+    provinceLabel(left).localeCompare(provinceLabel(right), 'es-BO'),
+  ),
+)
+const municipalityGroups = computed(() => {
+  const groups = new Map<number, Municipality[]>()
+  for (const item of municipalityLookup.municipalities.value) {
+    const group = groups.get(item.province_id)
+    if (group) group.push(item)
+    else groups.set(item.province_id, [item])
+  }
+  return [...groups.entries()].sort(([left], [right]) =>
+    provinceLabel(left).localeCompare(provinceLabel(right), 'es-BO'),
+  )
+})
 const provinceText = ref('')
 const filteredProvinces = computed(() =>
   provinceLookup.items.value.filter((item) =>
-    item.name
-      .toLocaleLowerCase('es-BO')
-      .includes(provinceText.value.trim().toLocaleLowerCase('es-BO')),
+    normalizedLabel(item.name).includes(normalizedLabel(provinceText.value)),
   ),
 )
 const provinceErrors = computed(() =>
@@ -123,7 +142,7 @@ watch(
 <template>
   <div class="space-y-4">
     <label class="block space-y-1.5 text-sm font-medium text-mono">
-      <span>Provincia principal</span>
+      <span>Provincia principal informada por la fuente</span>
       <select
         :value="coverage.mainProvinceId ?? ''"
         name="main_province_id"
@@ -169,7 +188,13 @@ watch(
     </label>
     <div class="grid min-w-0 gap-4 lg:grid-cols-2">
       <fieldset class="min-w-0 space-y-3 rounded-lg border border-border p-4">
-        <legend class="px-1 text-sm font-semibold text-mono">Provincias beneficiadas</legend>
+        <legend class="px-1 text-sm font-semibold text-mono">
+          Provincias beneficiadas explícitas
+        </legend>
+        <p class="text-xs text-muted-foreground">
+          Agrega aquí las provincias declaradas por la fuente. Los municipios aportan su provincia
+          automáticamente.
+        </p>
         <p
           v-if="historyWarnings.province_ids && !provinceErrors.length"
           role="status"
@@ -348,25 +373,31 @@ watch(
           >
             No se encontraron municipios.
           </p>
-          <div v-else class="grid max-h-52 gap-2 overflow-y-auto">
-            <label
-              v-for="item in municipalityLookup.municipalities.value"
-              :key="item.id"
-              class="flex min-w-0 items-start gap-2 text-sm text-mono"
-            >
-              <input
-                type="checkbox"
-                class="kt-checkbox shrink-0"
-                :checked="coverage.municipalityIds.includes(item.id)"
-                @change="toggleMunicipality(item, ($event.target as HTMLInputElement).checked)"
-              />
-              <span
-                >{{ item.name
-                }}<span v-if="item.province?.name" class="block text-xs text-muted-foreground">{{
-                  item.province.name
-                }}</span></span
+          <div
+            v-else
+            class="max-h-56 space-y-3 overflow-y-auto rounded-md border border-input p-2.5"
+            role="region"
+            aria-label="Municipios por provincia"
+            tabindex="0"
+          >
+            <div v-for="[provinceId, items] in municipalityGroups" :key="provinceId">
+              <p class="mb-1 px-2 text-xs font-semibold text-muted-foreground">
+                {{ provinceLabel(provinceId) }}
+              </p>
+              <label
+                v-for="item in items"
+                :key="item.id"
+                class="flex min-h-9 min-w-0 cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm text-mono hover:bg-secondary"
               >
-            </label>
+                <input
+                  type="checkbox"
+                  class="kt-checkbox shrink-0"
+                  :checked="coverage.municipalityIds.includes(item.id)"
+                  @change="toggleMunicipality(item, ($event.target as HTMLInputElement).checked)"
+                />
+                <span class="min-w-0 break-words">{{ item.name }}</span>
+              </label>
+            </div>
           </div>
           <TerritoryPagination
             :meta="municipalityLookup.meta.value"
@@ -386,13 +417,41 @@ watch(
         </p>
       </fieldset>
     </div>
-    <p
-      v-if="missingProvinceIds.length"
-      role="status"
-      class="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-mono"
-    >
-      Revisa la cobertura. Hay municipios seleccionados en provincias que no figuran como
-      beneficiadas: {{ missingProvinceIds.map(provinceLabel).join(', ') }}.
-    </p>
+    <div class="rounded-lg border border-input bg-secondary/25 p-4">
+      <h3 class="text-sm font-semibold text-mono">Cobertura territorial efectiva</h3>
+      <p
+        v-if="!effectiveProvinceIds.length && !selectedMunicipalities.length"
+        class="mt-1 text-sm text-muted-foreground"
+      >
+        Selecciona municipios beneficiados o registra una provincia explícita.
+      </p>
+      <template v-else>
+        <p class="mt-1 text-sm text-muted-foreground" role="status">
+          {{ effectiveProvinceIds.length }}
+          {{ effectiveProvinceIds.length === 1 ? 'provincia' : 'provincias' }} ·
+          {{ selectedMunicipalities.length }}
+          {{ selectedMunicipalities.length === 1 ? 'municipio' : 'municipios' }}
+        </p>
+        <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+          <li
+            v-for="id in effectiveProvinceIds"
+            :key="id"
+            class="flex flex-wrap items-center gap-1.5"
+          >
+            {{ provinceLabel(id) }}
+            <span
+              v-if="coverage.provinceIds.includes(id)"
+              class="kt-badge kt-badge-sm kt-badge-outline"
+              >Explícita</span
+            >
+            <span
+              v-if="derivedProvinceIds.includes(id)"
+              class="kt-badge kt-badge-sm kt-badge-outline"
+              >Por municipios</span
+            >
+          </li>
+        </ul>
+      </template>
+    </div>
   </div>
 </template>

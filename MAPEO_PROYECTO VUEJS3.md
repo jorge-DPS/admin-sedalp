@@ -23,6 +23,50 @@ Los módulos cartográficos residen en `src/modules/maps`. `TerritorialBoundarie
 
 Se verificaron en Edge con Laravel 13, PostgreSQL desechable con PostGIS y GDAL 3.9.2 los tres ZIP reales y su confirmación como borradores (7 regiones, 20 provincias y 87 municipios), la asociación manual individual, el cambio de color, el historial, la publicación y el retiro explícitos, y el rechazo de un ZIP inválido. La advertencia municipal identificó Yungas en el archivo y Valles Interandinos Sur en el catálogo para Cajuata. Playwright también comprobó los cuatro tamaños de pantalla, el cierre y retorno del foco del drawer, la navegación de módulos existentes, permisos parciales, la recuperación ante HTTP 409 en importación y publicación, un conflicto de códigos, la creación de una capa de carreteras y el acceso a un límite regional heredado con regions.view. La respuesta tardía, los candidatos ambiguos y el vencimiento local se verificaron con respuestas de prueba basadas en el contrato REST.
 
+## Inversiones y Panel Estratégico
+
+El administrador mantiene la información que luego consulta el portal. Inversiones abre **Panel Estratégico**, **Proyectos** y **Catálogos de inversiones**. El panel y la consulta de proyectos requieren investment.projects.view. Catálogos requiere investment.catalogs.view o investment.sources.view, y cada pestaña conserva su propio permiso. Las rutas históricas de catálogos y fuentes redirigen a /inversiones/catalogos con la pestaña correspondiente.
+
+### Gestión administrativa
+
+- El panel usa el listado administrativo paginado, incluidos los borradores. Los conteos de GADLP y ABC son meta.total devueltos por Laravel para consultas individuales por institución y territorio. El administrador consulta cobertura beneficiaria, estado y publicación de cada proyecto desde la tabla.
+- La ficha mantiene las acciones explícitas de publicación con sus permisos y ofrece un diálogo de vista previa para los campos públicos del proyecto. Los documentos, las fuentes internas y las referencias administrativas quedan en la ficha de gestión.
+- Las pestañas de catálogos reutilizan los diálogos de alta y edición. project_statuses conserva nombre, código, activo y traffic_light con green, amber o red. Cada proyecto toma su semáforo del estado relacionado.
+- GADLP y ABC conservan eje estratégico y tipo de intervención. El formulario destaca el eje para GADLP y el tipo para ABC. Las provincias declaradas y las derivadas de los municipios se distinguen de la provincia principal informativa. Los cambios de metadatos conservan las relaciones históricas.
+- Los presupuestos y sus revisiones se gestionan en diálogos de la ficha con las llamadas existentes. La disponibilidad se conserva por gestión. Cuando el importe no está disponible, el contrato utiliza null. Una operación sobre el presupuesto se reintenta sobre el mismo proyecto.
+
+### Vista previa pública
+
+/inversiones/panel-estrategico?vista=publica consume resultados publicados. La gestión inicial es 2027 según el Excel de referencia. Se mantienen separados los resultados de ambas instituciones. El filtro de territorio usa los identificadores del catálogo y los límites oficiales publicados.
+
+| API efectiva | Uso |
+| --- | --- |
+| GET /api/public/investment/institutions | Resuelve los IDs de GADLP y ABC a partir del código o nombre oficial |
+| GET /api/public/investment/dashboard | Presenta conteos, montos y condiciones calculados por Laravel |
+| GET /api/public/investment/distributions | Presenta distribuciones, estados y semáforos de catálogo. Las donas muestran los estados recibidos por institución |
+| GET /api/public/investment/projects | Ficha paginada de GADLP y ABC, con presupuesto de la gestión cuando existe registro |
+| GET /api/public/investment/territories/regions | Datos publicados de la distribución regional |
+| GET /api/public/investment/territories/provinces | Datos publicados de la distribución provincial y departamental |
+| GET /api/public/investment/territories/municipalities | Distribución municipal y municipios beneficiarios por institución |
+| GET /api/public/{region,province,municipality}-boundaries | Geometrías oficiales en estado publicado |
+
+Se reutilizan Axios, Metronic, ApexCharts y MapPreview. Vue formatea las cifras, preserva los null y alinea filas por identificador. Las consultas obsoletas se cancelan al cambiar de filtros, pestaña o vista.
+
+### Requerimientos pendientes de Laravel
+
+| Necesidad | Resultado esperado para el administrador y el portal |
+| --- | --- |
+| Indicadores y distribuciones administrativas | Reutilizar la lógica de agregación existente con alcance administrativo autorizado, incluidos borradores. Entregar conteos, costos, presupuestos, estados, semáforos, ejes, tipos y totales territoriales deduplicados dentro de cada consulta |
+| Indicadores combinados, porcentajes y prioridad de diálogo | Entregar los resultados calculados para el alcance solicitado. Centralizar el significado de los grupos de estados, el denominador de cada porcentaje y las reglas del Excel para prioridad provincial |
+| Presupuesto anual en el listado administrativo | Incorporar en la respuesta paginada un resumen por año para perfiles con investment.budgets.view. Incluir gestión, existencia del registro, disponibilidad e importe decimal o null en la misma consulta |
+| Proyección de publicación | Aplicar los mismos cálculos a los registros autorizados para el portal. Mantener separadas las referencias y los documentos de gestión |
+
+La publicación se confirma por separado desde el proyecto conforme a Laravel. La carga inicial de datos corresponde a los seeders de Laravel. La importación automática de Excel queda para otra fase.
+
+### Verificación
+
+Playwright en Edge y Laravel con PostgreSQL desechable comprobaron que la gestión incluye borradores y que la vista previa pública consulta exclusivamente las APIs publicadas. Se verificaron las seis pestañas, sus permisos, las rutas históricas, la edición de semáforos, el descarte en diálogos, la revisión presupuestaria y la vista previa de un borrador sin referencia documental interna. Se probaron las distribuciones de regiones, provincias y municipios con los límites publicados en ese entorno y el diseño en escritorio, tablet, móvil y modo oscuro.
+
 ## 0. Base de arquitectura y autenticación
 
 ### Arquitectura y convenciones
