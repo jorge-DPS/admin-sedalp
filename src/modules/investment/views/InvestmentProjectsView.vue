@@ -47,6 +47,8 @@ const canCreate = computed(
 )
 const canEdit = computed(() => auth.hasPermission('investment.projects.update'))
 const canReadCatalogs = computed(() => auth.hasPermission('investment.catalogs.view'))
+const canReadBudgets = computed(() => auth.hasPermission('investment.budgets.view'))
+const defaultFiscalYear = 2027
 
 function queryNumber(value: unknown, min = 1, max = Number.MAX_SAFE_INTEGER): number | null {
   if (typeof value !== 'string' || !/^\d+$/.test(value)) return null
@@ -77,6 +79,7 @@ function filterDraft(query: LocationQuery = {}) {
         ? query.region_date
         : '',
     source_year: queryNumber(query.source_year, 1900, 2100),
+    fiscal_year: queryNumber(query.fiscal_year, 1900, 2100) ?? defaultFiscalYear,
     per_page: queryNumber(query.per_page, 1, 100) ?? 15,
     sort_by: sort as ProjectSort | '',
     sort_direction: query.sort_direction === 'asc' ? ('asc' as const) : ('desc' as const),
@@ -87,7 +90,9 @@ const currentFilters = computed(() => filterDraft(route.query))
 const hasFilters = computed(() =>
   Object.entries(currentFilters.value).some(
     ([key, value]) =>
-      !['sort_by', 'sort_direction', 'per_page'].includes(key) && value !== null && value !== '',
+      !['sort_by', 'sort_direction', 'per_page', 'fiscal_year'].includes(key) &&
+      value !== null &&
+      value !== '',
   ),
 )
 const advancedOpen = ref(
@@ -100,12 +105,16 @@ const advancedOpen = ref(
         'province_id',
         'sort_direction',
         'per_page',
+        'fiscal_year',
       ].includes(key) &&
       value !== null &&
       value !== '',
   ),
 )
 const projects = shallowRef<Project[]>([])
+const missingBudgetData = computed(
+  () => canReadBudgets.value && projects.value.some((project) => !hasAnnualBudget(project)),
+)
 const meta = shallowRef<PaginationMeta | null>(null)
 const loading = ref(true)
 const error = shallowRef<ApiError | null>(null)
@@ -114,6 +123,7 @@ let projectRequest: AbortController | undefined
 
 function requestParams(filters: ReturnType<typeof filterDraft>, page: number): ProjectFilters {
   const params: ProjectFilters = { page, per_page: filters.per_page }
+  if (canReadBudgets.value) params.fiscal_year = filters.fiscal_year
   for (const { key } of catalogFields) {
     const id = filters[key]
     if (id !== null) params[key] = id
@@ -175,8 +185,8 @@ async function loadProjects() {
 }
 
 watch(
-  () => (route.name === 'investment.projects.index' ? route.query : null),
-  (query) => {
+  [() => (route.name === 'investment.projects.index' ? route.query : null), canReadBudgets],
+  ([query]) => {
     if (!query) return
     draft.value = filterDraft(query)
     void loadProjects()
@@ -188,6 +198,24 @@ onScopeDispose(() => projectRequest?.abort())
 function applyFilters() {
   const query = requestParams(draft.value, 1)
   return router.push({ name: 'investment.projects.index', query: { ...query, page: undefined } })
+}
+
+function changeFiscalYear(event: Event) {
+  const input = event.currentTarget as HTMLInputElement
+  if (!input.reportValidity() || draft.value.fiscal_year === currentFilters.value.fiscal_year)
+    return
+  void applyFilters()
+}
+
+function hasAnnualBudget(project: Project) {
+  return project.annual_budget?.fiscal_year === currentFilters.value.fiscal_year
+}
+
+function annualBudgetText(project: Project) {
+  const budget = project.annual_budget
+  if (!budget || !hasAnnualBudget(project)) return 'Sin datos de la API'
+  if (!budget.recorded) return 'Sin registro'
+  return formatMoney(budget.availability_status === 'reported' ? budget.amount_bob : null)
 }
 
 function changePage(page: number) {
@@ -245,13 +273,33 @@ function changePage(page: number) {
               kind="provinces"
             />
           </div>
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap items-end gap-2">
+            <label
+              v-if="canReadBudgets"
+              class="flex flex-col gap-1.5 text-sm font-medium text-mono"
+            >
+              Gestión presupuestaria
+              <input
+                v-model.number="draft.fiscal_year"
+                name="fiscal_year"
+                type="number"
+                min="1900"
+                max="2100"
+                required
+                autocomplete="off"
+                class="kt-input w-40 tabular-nums text-foreground"
+                @change="changeFiscalYear"
+              />
+            </label>
             <button class="kt-btn kt-btn-primary" type="submit">
               <i class="ki-filled ki-magnifier" aria-hidden="true" /> Aplicar filtros
             </button>
             <RouterLink
               v-if="hasFilters || route.query.sort_by"
-              :to="{ name: 'investment.projects.index' }"
+              :to="{
+                name: 'investment.projects.index',
+                query: canReadBudgets ? { fiscal_year: currentFilters.fiscal_year } : {},
+              }"
               class="kt-btn kt-btn-ghost"
             >
               Limpiar filtros
@@ -393,7 +441,9 @@ function changePage(page: number) {
       </div>
       <div v-else-if="error" class="kt-card-content space-y-2" role="alert">
         <p class="text-sm text-destructive">
-          {{ error.status === 403 ? 'No tienes permiso para consultar proyectos.' : error.message }}
+          {{
+            error.status === 403 ? 'Tu cuenta no tiene permiso para esta consulta.' : error.message
+          }}
         </p>
         <ul
           v-if="Object.keys(error.errors).length"
@@ -428,8 +478,8 @@ function changePage(page: number) {
           <p role="status" class="text-sm font-medium text-mono">
             {{ meta?.total }} {{ meta?.total === 1 ? 'proyecto' : 'proyectos' }}
           </p>
-          <p id="project-list-budget-note" class="text-xs text-muted-foreground">
-            Consulta el presupuesto anual en la ficha del proyecto.
+          <p v-if="missingBudgetData" class="text-xs text-muted-foreground" role="status">
+            La API no devolvió el presupuesto de la gestión para algunos proyectos.
           </p>
         </div>
         <div
@@ -438,7 +488,7 @@ function changePage(page: number) {
           aria-label="Tabla de proyectos"
           tabindex="0"
         >
-          <table class="kt-table min-w-[59rem]" aria-describedby="project-list-budget-note">
+          <table class="kt-table min-w-[59rem]">
             <thead>
               <tr>
                 <th scope="col">Proyecto</th>
@@ -446,7 +496,9 @@ function changePage(page: number) {
                 <th scope="col">Sector</th>
                 <th scope="col">Cobertura beneficiada</th>
                 <th scope="col" class="text-end">Costo total (Bs)</th>
-                <th scope="col" class="text-end">Presupuesto anual</th>
+                <th v-if="canReadBudgets" scope="col" class="whitespace-nowrap text-end">
+                  Presupuesto {{ currentFilters.fiscal_year }} (Bs)
+                </th>
                 <th scope="col">Estado</th>
                 <th v-if="canEdit" scope="col">Acciones</th>
               </tr>
@@ -504,8 +556,8 @@ function changePage(page: number) {
                 <td class="whitespace-nowrap text-end tabular-nums">
                   {{ formatMoney(project.total_cost_bob) }}
                 </td>
-                <td class="text-end text-muted-foreground">
-                  <span aria-label="Disponible en la ficha">—</span>
+                <td v-if="canReadBudgets" class="whitespace-nowrap text-end tabular-nums">
+                  {{ annualBudgetText(project) }}
                 </td>
                 <td><ProjectStatusBadge :status="project.project_status" /></td>
                 <td v-if="canEdit">

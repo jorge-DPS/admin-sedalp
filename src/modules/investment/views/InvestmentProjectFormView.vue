@@ -59,11 +59,13 @@ function cancel() {
     : router.push({ name: 'investment.projects.index', query: query.value })
 }
 
-function saved(value: Project) {
+function saved(value: Project, initialBudgetSaved: boolean) {
   const state = {
     investmentSuccess: editing.value
       ? 'Se guardaron los cambios del proyecto.'
-      : 'Se registró el proyecto.',
+      : initialBudgetSaved
+        ? 'Se registraron el proyecto y su presupuesto inicial.'
+        : 'Se registró el proyecto.',
   }
   return auth.hasPermission('investment.projects.view')
     ? router.replace({

@@ -9,13 +9,20 @@ import {
   budgetsApi,
   type Budget,
   type BudgetAvailability,
+  type BudgetInput,
   type RevisionInput,
 } from '../api/budgets.api'
 import { sourcesApi } from '../api/sources.api'
 import { useInvestmentQuery } from '../composables/useInvestmentQuery'
 import { formatMoney, normalizeMoney } from '../utils/money'
 
-const props = defineProps<{ projectId: number; institutionId: number }>()
+const props = defineProps<{
+  projectId?: number
+  institutionId: number | null
+  embedded?: boolean
+  disabled?: boolean
+}>()
+const initialBudget = defineModel<BudgetInput | null>('initialBudget', { default: null })
 const auth = useAuthStore()
 const canRead = computed(() => auth.hasPermission('investment.budgets.view'))
 const canCreate = computed(() => auth.hasPermission('investment.budgets.create'))
@@ -26,19 +33,19 @@ const budgetPage = ref(1)
 const revisionPage = ref(1)
 const selectedId = ref<number | null>(null)
 const budgets = useInvestmentQuery(
-  (signal) => budgetsApi.list(props.projectId, budgetPage.value, signal),
+  (signal) => budgetsApi.list(props.projectId!, budgetPage.value, signal),
   () => [props.projectId, budgetPage.value],
-  () => canRead.value,
+  () => canRead.value && props.projectId !== undefined,
 )
 const selected = useInvestmentQuery(
-  (signal) => budgetsApi.show(props.projectId, selectedId.value!, signal),
+  (signal) => budgetsApi.show(props.projectId!, selectedId.value!, signal),
   () => [props.projectId, selectedId.value],
-  () => canRead.value && selectedId.value !== null,
+  () => canRead.value && props.projectId !== undefined && selectedId.value !== null,
 )
 const revisions = useInvestmentQuery(
-  (signal) => budgetsApi.revisions(props.projectId, selectedId.value!, revisionPage.value, signal),
+  (signal) => budgetsApi.revisions(props.projectId!, selectedId.value!, revisionPage.value, signal),
   () => [props.projectId, selectedId.value, revisionPage.value],
-  () => canRead.value && selectedId.value !== null,
+  () => canRead.value && props.projectId !== undefined && selectedId.value !== null,
 )
 const availability: Record<BudgetAvailability, string> = {
   reported: 'Informado',
@@ -52,14 +59,14 @@ const sources = useInvestmentQuery(
   (signal) =>
     sourcesApi.list(
       {
-        institution_id: props.institutionId,
+        institution_id: props.institutionId ?? undefined,
         search: sourceSearch.value || undefined,
         page: sourcePage.value,
       },
       signal,
     ),
   () => [props.institutionId, sourceSearch.value, sourcePage.value],
-  () => canReadSources.value && modal.value !== null,
+  () => canReadSources.value && props.institutionId !== null && modal.value !== null,
 )
 const original = ref<Budget | null>(null)
 const sourceName = ref('')
@@ -82,7 +89,11 @@ const failure = ref<ApiError | null>(null)
 const success = ref('')
 const formElement = ref<HTMLFormElement>()
 const budgetDetail = ref<HTMLElement>()
-const canSave = computed(() => (modal.value === 'create' ? canCreate.value : canRevise.value))
+const canSave = computed(
+  () =>
+    !props.disabled &&
+    (modal.value === 'create' ? canCreate.value && props.institutionId !== null : canRevise.value),
+)
 const fieldError = (name: string) => firstFieldError(failure.value?.errors ?? {}, name)
 const nullable = (value: string) => value.trim() || null
 
@@ -93,21 +104,24 @@ function details(id: number) {
 }
 
 function start(kind: 'create' | 'revise', budget: Budget | null = null) {
+  if (props.disabled || props.institutionId === null) return
   if (kind === 'create' ? !canCreate.value : !canRevise.value || !budget) return
+  const pending = props.projectId === undefined ? initialBudget.value : null
+  const values = budget ?? pending
   original.value = budget
   sourceText.value = ''
   sourceSearch.value = ''
   sourcePage.value = 1
   sourceName.value = budget?.investment_source?.title ?? ''
   draft.value = {
-    fiscal_year: budget ? String(budget.fiscal_year) : '',
-    availability_status: budget?.availability_status ?? 'reported',
-    amount_bob: budget?.amount_bob ?? '',
-    investment_source_id: budget?.investment_source_id ?? null,
-    source_reference: budget?.source_reference ?? '',
-    funding_source: budget?.funding_source ?? '',
-    verified_at: '',
-    notes: '',
+    fiscal_year: values ? String(values.fiscal_year) : '',
+    availability_status: values?.availability_status ?? 'reported',
+    amount_bob: values?.amount_bob ?? '',
+    investment_source_id: values?.investment_source_id ?? null,
+    source_reference: values?.source_reference ?? '',
+    funding_source: values?.funding_source ?? '',
+    verified_at: pending?.verified_at ?? '',
+    notes: pending?.notes ?? '',
     effective_date: '',
     reason: '',
   }
@@ -171,10 +185,27 @@ async function save() {
   const sourceReference = nullable(form.source_reference)
   const fundingSource = nullable(form.funding_source)
   const sourceId = form.investment_source_id
+  const projectId = props.projectId
+  const budget = original.value
+  const input: BudgetInput = {
+    fiscal_year: year,
+    availability_status: form.availability_status,
+    amount_bob: amount,
+    investment_source_id: sourceId,
+    source_reference: sourceReference,
+    funding_source: fundingSource,
+    verified_at: nullable(form.verified_at),
+    notes: nullable(form.notes),
+  }
+  if (projectId === undefined) {
+    initialBudget.value = input
+    modal.value = null
+    return
+  }
+
   busy.value = true
   failure.value = null
   try {
-    const budget = original.value
     if (kind === 'revise' && budget) {
       const input: RevisionInput = {
         availability_status: form.availability_status,
@@ -186,7 +217,7 @@ async function save() {
       if (budget.source_reference !== sourceReference) input.source_reference = sourceReference
       if (budget.funding_source !== fundingSource) input.funding_source = fundingSource
 
-      const result = await budgetsApi.revise(props.projectId, budget.id, input)
+      const result = await budgetsApi.revise(projectId, budget.id, input)
       const changed = result.revisions_count !== budget.revisions_count
       success.value = changed
         ? 'El presupuesto refleja los valores enviados. Consulta el historial.'
@@ -199,18 +230,9 @@ async function save() {
       else await revisions.reload()
       await selected.reload()
     } else {
-      const result = await budgetsApi.create(props.projectId, {
-        fiscal_year: year,
-        availability_status: form.availability_status,
-        amount_bob: amount,
-        investment_source_id: sourceId,
-        source_reference: sourceReference,
-        funding_source: fundingSource,
-        verified_at: nullable(form.verified_at),
-        notes: nullable(form.notes),
-      })
+      const result = await budgetsApi.create(projectId, input)
       success.value = 'Se registró el presupuesto.'
-      details(result.id)
+      if (canRead.value) details(result.id)
     }
     modal.value = null
     await budgets.reload()
@@ -225,22 +247,79 @@ async function save() {
 
 <template>
   <section
-    v-if="canRead"
+    v-if="canCreate || (projectId !== undefined && canRead)"
     id="presupuestos"
-    class="kt-card min-w-0 scroll-mt-16"
+    v-bind="$attrs"
+    class="min-w-0 scroll-mt-16"
+    :class="embedded ? 'space-y-3 border-t border-border pt-4' : 'kt-card'"
     aria-labelledby="investment-budgets-heading"
   >
-    <header class="kt-card-header flex-wrap gap-3">
-      <h2 id="investment-budgets-heading" class="kt-card-title">Presupuestos por gestión</h2>
-      <button v-if="canCreate" type="button" class="kt-btn kt-btn-primary" @click="start('create')">
-        Registrar presupuesto
+    <header
+      :class="
+        embedded
+          ? 'flex flex-wrap items-center justify-between gap-3'
+          : 'kt-card-header flex-wrap gap-3'
+      "
+    >
+      <component
+        :is="embedded ? 'h3' : 'h2'"
+        id="investment-budgets-heading"
+        :class="embedded ? 'text-sm font-semibold text-mono' : 'kt-card-title'"
+      >
+        Presupuestos por gestión
+      </component>
+      <button
+        v-if="canCreate"
+        type="button"
+        class="kt-btn kt-btn-primary"
+        :disabled="disabled || institutionId === null"
+        @click="start('create')"
+      >
+        {{
+          projectId !== undefined
+            ? 'Registrar presupuesto'
+            : initialBudget
+              ? 'Editar presupuesto inicial'
+              : 'Preparar presupuesto inicial'
+        }}
       </button>
     </header>
-    <div class="kt-card-content space-y-4">
+    <div class="space-y-4" :class="{ 'kt-card-content': !embedded }">
       <p v-if="success" role="status" class="rounded-lg bg-success/10 p-3 text-sm text-foreground">
         {{ success }}
       </p>
-      <p v-if="budgets.loading.value" role="status" class="text-sm text-muted-foreground">
+      <div v-if="projectId === undefined" class="space-y-2">
+        <div
+          v-if="initialBudget"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm"
+        >
+          <p>
+            <span class="font-medium">Gestión {{ initialBudget.fiscal_year }}</span>
+            <span class="ms-2 whitespace-nowrap tabular-nums">{{
+              formatMoney(initialBudget.amount_bob)
+            }}</span>
+            <span class="ms-2 text-muted-foreground">{{
+              availability[initialBudget.availability_status]
+            }}</span>
+          </p>
+          <button
+            type="button"
+            class="kt-btn kt-btn-sm kt-btn-outline"
+            :disabled="disabled"
+            @click="initialBudget = null"
+          >
+            Quitar presupuesto inicial
+          </button>
+        </div>
+        <p v-else class="text-sm text-muted-foreground">
+          {{
+            institutionId === null
+              ? 'Selecciona una institución para preparar un presupuesto inicial.'
+              : 'Puedes preparar los datos del presupuesto inicial.'
+          }}
+        </p>
+      </div>
+      <p v-else-if="budgets.loading.value" role="status" class="text-sm text-muted-foreground">
         Cargando presupuestos…
       </p>
       <div v-else-if="budgets.error.value" class="space-y-2 text-sm text-destructive" role="alert">
@@ -250,13 +329,13 @@ async function save() {
         </button>
       </div>
       <p
-        v-else-if="!budgets.data.value?.data.length"
+        v-else-if="canRead && !budgets.data.value?.data.length"
         class="text-sm text-muted-foreground"
         role="status"
       >
         Aún no hay presupuestos registrados.
       </p>
-      <template v-else>
+      <template v-else-if="budgets.data.value">
         <div role="region" aria-label="Tabla de presupuestos" tabindex="0" class="overflow-x-auto">
           <table class="kt-table">
             <thead>
@@ -456,7 +535,13 @@ async function save() {
 
   <FormDialog
     v-if="modal"
-    :title="modal === 'create' ? 'Registrar presupuesto' : 'Registrar revisión presupuestaria'"
+    :title="
+      modal === 'revise'
+        ? 'Registrar revisión presupuestaria'
+        : projectId === undefined
+          ? 'Presupuesto inicial'
+          : 'Registrar presupuesto'
+    "
     :busy="busy"
     :dirty="dirty"
     wide
@@ -669,7 +754,7 @@ async function save() {
         </label>
         <div class="flex justify-end">
           <button type="submit" class="kt-btn kt-btn-primary" :disabled="busy || !canSave">
-            {{ busy ? 'Guardando…' : 'Guardar' }}
+            {{ busy ? 'Guardando…' : projectId === undefined ? 'Preparar presupuesto' : 'Guardar' }}
           </button>
         </div>
       </fieldset>

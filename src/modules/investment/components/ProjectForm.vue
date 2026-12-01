@@ -4,9 +4,11 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import TerritoryPagination from '@/modules/territory/components/TerritoryPagination.vue'
 import { firstFieldError, getApiError, type ApiError } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
+import { budgetsApi, type BudgetInput } from '../api/budgets.api'
 import { catalogsApi } from '../api/catalogs.api'
 import { projectsApi } from '../api/projects.api'
 import { sourcesApi } from '../api/sources.api'
+import ProjectBudgets from './ProjectBudgets.vue'
 import ProjectTerritoryFields from './ProjectTerritoryFields.vue'
 import ProjectStatusBadge from './ProjectStatusBadge.vue'
 import { strategicInstitution } from '../utils/institutions'
@@ -16,13 +18,14 @@ import { normalizeMoney } from '../utils/money'
 import { retainedInactiveTerritoryNames } from '../utils/territoryHistory'
 
 const props = defineProps<{ project: Project | null }>()
-const emit = defineEmits<{ saved: [project: Project]; cancel: [] }>()
+const emit = defineEmits<{ saved: [project: Project, initialBudgetSaved: boolean]; cancel: [] }>()
 const auth = useAuthStore()
 const canSave = computed(() =>
   auth.hasPermission(props.project ? 'investment.projects.update' : 'investment.projects.create'),
 )
 const canReadCatalogs = computed(() => auth.hasPermission('investment.catalogs.view'))
 const canReadSources = computed(() => auth.hasPermission('investment.sources.view'))
+const canCreateBudget = computed(() => auth.hasPermission('investment.budgets.create'))
 
 const edit = props.project
 const draft = ref({
@@ -134,8 +137,12 @@ const compatibleSources = computed(() =>
 )
 const busy = ref(false)
 const committed = ref(false)
+const initialBudget = shallowRef<BudgetInput | null>(null)
+const createdProject = shallowRef<Project | null>(null)
+const budgetError = shallowRef<ApiError | null>(null)
 const error = ref<ApiError | null>(null)
 const formElement = ref<HTMLFormElement>()
+const createdProjectHeading = ref<HTMLElement>()
 const fieldError = (name: string) => firstFieldError(error.value?.errors ?? {}, name)
 const selectorsDisabled = computed(
   () => !canReadCatalogs.value || catalogs.loading.value || Boolean(catalogs.error.value),
@@ -156,6 +163,9 @@ function institutionChanged() {
   sourceText.value = ''
   sourcePage.value = 1
   appliedSourceSearch.value = ''
+  if (initialBudget.value?.investment_source_id != null) {
+    initialBudget.value = { ...initialBudget.value, investment_source_id: null }
+  }
 }
 const sourceFromAnotherInstitution = computed(
   () =>
@@ -164,14 +174,20 @@ const sourceFromAnotherInstitution = computed(
 )
 
 function snapshot() {
-  return JSON.stringify([draft.value, territory.value])
+  return JSON.stringify([draft.value, territory.value, initialBudget.value])
 }
 const initial = snapshot()
 const dirty = computed(() => !committed.value && snapshot() !== initial)
 function allowLeave() {
   return (
     committed.value ||
-    (!busy.value && (!dirty.value || window.confirm('¿Descartar los cambios del proyecto?')))
+    (!busy.value &&
+      (!dirty.value ||
+        window.confirm(
+          createdProject.value
+            ? 'El proyecto ya se registró. ¿Salir sin completar el presupuesto inicial?'
+            : '¿Descartar los cambios del proyecto?',
+        )))
   )
 }
 onBeforeRouteLeave((to) => (to.name === 'login' && !auth.isAuthenticated) || allowLeave())
@@ -247,8 +263,43 @@ function invalid(field: string, message: string) {
   error.value = { status: null, message, errors: { [field]: [message] } }
   void focusError()
 }
+function finish(project: Project, initialBudgetSaved = false) {
+  committed.value = true
+  emit('saved', project, initialBudgetSaved)
+}
+
+async function saveInitialBudget(project: Project, input: BudgetInput) {
+  budgetError.value = null
+  if (!canCreateBudget.value) {
+    budgetError.value = {
+      status: 403,
+      message: 'Tu cuenta no tiene permiso para registrar presupuestos.',
+      errors: {},
+    }
+    return
+  }
+  try {
+    await budgetsApi.create(project.id, input)
+    finish(project, true)
+  } catch (failure) {
+    budgetError.value = getApiError(failure)
+  }
+}
+
+async function retryInitialBudget() {
+  const project = createdProject.value
+  const input = initialBudget.value
+  if (!project || !input || busy.value || !canCreateBudget.value) return
+  busy.value = true
+  try {
+    await saveInitialBudget(project, input)
+  } finally {
+    busy.value = false
+  }
+}
+
 async function save() {
-  if (!canSave.value || busy.value) return
+  if (!canSave.value || busy.value || createdProject.value) return
   const institutionId = draft.value.institution_id
   if (!institutionId) return invalid('institution_id', 'Selecciona la institución responsable.')
   if (!draft.value.name.trim()) return invalid('name', 'Ingresa el nombre del proyecto.')
@@ -283,9 +334,14 @@ async function save() {
       result = Object.keys(changes).length ? await projectsApi.update(edit.id, changes) : edit
     } else {
       result = await projectsApi.create(input)
+      if (initialBudget.value) {
+        createdProject.value = result
+        void nextTick(() => createdProjectHeading.value?.focus())
+        await saveInitialBudget(result, initialBudget.value)
+        return
+      }
     }
-    committed.value = true
-    emit('saved', result)
+    finish(result)
   } catch (failure) {
     error.value = getApiError(failure)
   } finally {
@@ -296,7 +352,62 @@ async function save() {
 </script>
 
 <template>
-  <form ref="formElement" class="space-y-4" autocomplete="off" @submit.prevent="save">
+  <section v-if="createdProject" class="kt-card min-w-0" aria-labelledby="created-project-heading">
+    <header class="kt-card-header">
+      <h2
+        id="created-project-heading"
+        ref="createdProjectHeading"
+        tabindex="-1"
+        class="kt-card-title"
+      >
+        Proyecto registrado
+      </h2>
+    </header>
+    <div class="kt-card-content space-y-4">
+      <p v-if="busy" role="status" class="text-sm text-muted-foreground">
+        Registrando el presupuesto inicial…
+      </p>
+      <div
+        v-else-if="budgetError"
+        class="space-y-1 rounded-lg bg-destructive/10 p-3 text-sm text-destructive"
+        role="alert"
+      >
+        <p class="font-medium">No se pudo registrar el presupuesto inicial.</p>
+        <p>{{ budgetError.message }}</p>
+        <ul v-if="Object.keys(budgetError.errors).length" class="list-disc ps-5">
+          <li v-for="(messages, field) in budgetError.errors" :key="field">
+            {{ messages.join(' ') }}
+          </li>
+        </ul>
+      </div>
+      <ProjectBudgets
+        v-model:initial-budget="initialBudget"
+        :institution-id="createdProject.institution_id"
+        :disabled="busy"
+        embedded
+      />
+      <div class="flex flex-wrap justify-end gap-2">
+        <button
+          type="button"
+          class="kt-btn kt-btn-outline"
+          :disabled="busy"
+          @click="finish(createdProject)"
+        >
+          Finalizar registro
+        </button>
+        <button
+          v-if="canCreateBudget"
+          type="button"
+          class="kt-btn kt-btn-primary"
+          :disabled="busy || !initialBudget"
+          @click="retryInitialBudget"
+        >
+          Reintentar presupuesto
+        </button>
+      </div>
+    </div>
+  </section>
+  <form v-else ref="formElement" class="space-y-4" autocomplete="off" @submit.prevent="save">
     <p v-if="busy" role="status" class="sr-only">Guardando…</p>
     <fieldset :disabled="busy" class="min-w-0 space-y-4">
       <p
@@ -550,28 +661,23 @@ async function save() {
               fieldError('funding_source')
             }}</span>
           </label>
-          <div
-            class="flex flex-wrap items-center justify-between gap-3 border-t border-input pt-3 md:col-span-2"
+          <ProjectBudgets
+            v-if="!edit || draft.institution_id === edit.institution_id"
+            v-model:initial-budget="initialBudget"
+            :project-id="edit?.id"
+            :institution-id="edit?.institution_id ?? draft.institution_id"
+            class="md:col-span-2"
+            embedded
+          />
+          <p
+            v-else-if="
+              auth.hasAnyPermission('investment.budgets.view', 'investment.budgets.create')
+            "
+            class="text-sm text-muted-foreground md:col-span-2"
+            role="status"
           >
-            <div>
-              <p class="text-sm font-medium text-mono">Presupuesto anual por gestión</p>
-              <p class="mt-1 text-xs text-muted-foreground">
-                El importe, su disponibilidad y su financiamiento se registran en la ficha del
-                proyecto.
-              </p>
-            </div>
-            <RouterLink
-              v-if="project && auth.hasPermission('investment.budgets.view')"
-              :to="{
-                name: 'investment.projects.show',
-                params: { projectId: project.id },
-                query: $route.query,
-                hash: '#presupuestos',
-              }"
-              class="kt-btn kt-btn-sm kt-btn-outline"
-              >Ver presupuestos</RouterLink
-            >
-          </div>
+            Guarda el cambio de institución para gestionar los presupuestos.
+          </p>
         </div>
       </section>
 

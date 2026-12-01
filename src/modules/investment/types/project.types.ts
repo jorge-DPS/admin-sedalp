@@ -1,4 +1,5 @@
 import type { Municipality, Province } from '@/modules/territory/types/territory.types'
+import type { BudgetAvailability } from '../api/budgets.api'
 import type { InvestmentSource } from './sources.types'
 
 export interface ProjectPayload {
@@ -35,10 +36,18 @@ export interface ProjectCatalogEntry {
   traffic_light?: string | null
 }
 
+export interface ProjectAnnualBudget {
+  fiscal_year: number
+  recorded: boolean
+  availability_status: BudgetAvailability | null
+  amount_bob: string | null
+}
+
 export interface Project extends ProjectValues {
   id: number
   published_at: string | null
   is_published: boolean
+  annual_budget?: ProjectAnnualBudget | null
   institution?: ProjectCatalogEntry | null
   sector?: ProjectCatalogEntry | null
   strategic_axis?: ProjectCatalogEntry | null
@@ -66,6 +75,7 @@ export interface ProjectFilters {
   region_id?: number
   region_date?: string
   source_year?: number
+  fiscal_year?: number
   search?: string
   page?: number
   per_page?: number
